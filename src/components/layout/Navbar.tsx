@@ -4,7 +4,9 @@ import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { ArrowLeft, Menu, Moon, Search, Sun, X } from 'lucide-react';
+import { AccountMenu } from '@/components/auth/AccountMenu';
 import { getCertificationById, getTopicsForCert } from '@/data';
+import { useAuth } from '@/lib/auth';
 import { useStudyStore } from '@/lib/store';
 import { cn } from '@/lib/utils';
 import { CommandSearch } from './CommandSearch';
@@ -71,6 +73,7 @@ function CertopologyMark() {
 export function Navbar() {
   const pathname = usePathname();
   const { theme, toggleTheme } = useTheme();
+  const { isDevEnv } = useAuth();
   const { hydrated, getWeakConcepts } = useStudyStore();
   const [searchOpen, setSearchOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -236,6 +239,11 @@ export function Navbar() {
                   <span className="text-[15px] font-semibold tracking-tight">
                     Certopology
                   </span>
+                  {isDevEnv ? (
+                    <span className="rounded border border-amber-300/80 bg-amber-50 px-1.5 py-0.5 font-mono text-[10px] font-semibold tracking-wide text-amber-800 uppercase dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+                      Dev
+                    </span>
+                  ) : null}
                 </Link>
 
                 <nav
@@ -310,6 +318,8 @@ export function Navbar() {
                 ⌘K
               </kbd>
             </button>
+
+            <AccountMenu />
 
             <button
               type="button"

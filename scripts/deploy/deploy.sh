@@ -7,10 +7,12 @@ set -euo pipefail
 TARGET="${1:-}"
 case "${TARGET}" in
   dev)
+    APP_ENV="dev"
     SERVICE_NAME="certopology-dev"
     CUSTOM_URL="https://certopology-dev.cloud.run"
     ;;
   prod)
+    APP_ENV="prod"
     SERVICE_NAME="certopology"
     CUSTOM_URL="https://certopology.cloud.run"
     ;;
@@ -29,8 +31,8 @@ cd "${REPO_ROOT}"
 echo "==> Installing dependencies..."
 npm install --no-audit --no-fund
 
-echo "==> Building Next.js production bundle..."
-NEXT_TELEMETRY_DISABLED=1 npm run build
+echo "==> Building Next.js production bundle (NEXT_PUBLIC_APP_ENV=${APP_ENV})..."
+NEXT_TELEMETRY_DISABLED=1 NEXT_PUBLIC_APP_ENV="${APP_ENV}" npm run build
 
 echo "==> Pruning devDependencies for --no-build upload..."
 npm prune --omit=dev
@@ -40,7 +42,7 @@ if [ -n "${CLOUDSDK_AUTH_ACCESS_TOKEN:-}${CLOUDSDK_AUTH_ACCESS_TOKEN_FILE:-}" ];
   BILLING_ARGS=(--billing-project="${PROJECT_ID}")
 fi
 
-echo "==> Deploying ${SERVICE_NAME} to Cloud Run (${PROJECT_ID} / ${REGION})..."
+echo "==> Deploying ${SERVICE_NAME} to Cloud Run (${PROJECT_ID} / ${REGION}, APP_ENV=${APP_ENV})..."
 CLOUDSDK_CORE_INTERACTIVE_UX_STYLE=OFF gcloud alpha run deploy "${SERVICE_NAME}" \
   --project="${PROJECT_ID}" \
   "${BILLING_ARGS[@]}" \
@@ -50,6 +52,7 @@ CLOUDSDK_CORE_INTERACTIVE_UX_STYLE=OFF gcloud alpha run deploy "${SERVICE_NAME}"
   --run-upload \
   --region="${REGION}" \
   --allow-unauthenticated \
+  --set-env-vars="APP_ENV=${APP_ENV},NEXT_PUBLIC_APP_ENV=${APP_ENV}" \
   --max=1 \
   --no-cpu-boost \
   --labels=managed-by=antigravity \

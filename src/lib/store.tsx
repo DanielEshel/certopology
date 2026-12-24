@@ -6,11 +6,16 @@ import React, {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
+import { doc, getDoc, onSnapshot, setDoc, type Unsubscribe } from 'firebase/firestore';
 import { ENARSI_TOPICS } from '@/data/enarsi';
 import { CCNA_TOPICS } from '@/data/ccna';
+import { normalizeEmail } from '@/lib/app-env';
+import { useAuth } from '@/lib/auth';
 import { DEFAULT_EMULATOR_CONFIG } from '@/lib/emulator';
+import { buildFirestoreErrorInfo, db, OperationType } from '@/lib/firebase';
 import type {
   ConceptPerformance,
   QuizAttemptSummary,
@@ -27,6 +32,9 @@ const LEGACY_STORAGE_KEY = 'certopology-study-v1';
 
 export const MASTERY_THRESHOLD_PERCENT = 90;
 const MAX_RECENT_QUESTION_IDS = 24;
+const PROGRESS_SCHEMA_VERSION = 2;
+
+export type StudySyncStatus = 'local' | 'syncing' | 'synced' | 'error';
 
 export function scoreToSectionStatus(scorePercent: number): SectionMasteryStatus {
   if (scorePercent >= MASTERY_THRESHOLD_PERCENT) {
@@ -82,6 +90,8 @@ export interface CertProgressSummary {
 
 export interface StudyStoreContextValue {
   hydrated: boolean;
+  syncStatus: StudySyncStatus;
+  syncError: string | null;
   masteredTopicIds: string[];
   completedTopicIds: string[];
   bookmarkedTopicIds: string[];
@@ -117,6 +127,42 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }
 
+function normalizeStudyStateObject(
+  parsed: Partial<PersistedStudyState>
+): PersistedStudyState {
+  const recentQuestionIdsByKey: Record<string, string[]> = {};
+  if (isPlainObject(parsed.recentQuestionIdsByKey)) {
+    for (const [key, ids] of Object.entries(parsed.recentQuestionIdsByKey)) {
+      recentQuestionIdsByKey[key] = filterStringArray(ids).slice(
+        -MAX_RECENT_QUESTION_IDS
+      );
+    }
+  }
+
+  return {
+    sectionProgress: isPlainObject(parsed.sectionProgress)
+      ? (parsed.sectionProgress as Record<string, SectionProgressRecord>)
+      : {},
+    conceptPerformance: isPlainObject(parsed.conceptPerformance)
+      ? (parsed.conceptPerformance as Record<string, ConceptPerformance>)
+      : {},
+    recentQuestionIdsByKey,
+    bookmarkedTopicIds: filterStringArray(parsed.bookmarkedTopicIds).slice(0, 200),
+    notesByTopic: isPlainObject(parsed.notesByTopic)
+      ? (parsed.notesByTopic as Record<string, string>)
+      : {},
+    quizAttempts: Array.isArray(parsed.quizAttempts)
+      ? (parsed.quizAttempts as QuizAttemptSummary[]).slice(0, 100)
+      : [],
+    emulatorConfig: isPlainObject(parsed.emulatorConfig)
+      ? {
+          ...DEFAULT_EMULATOR_CONFIG,
+          ...(parsed.emulatorConfig as Partial<EmulatorConnectionConfig>),
+        }
+      : DEFAULT_EMULATOR_CONFIG,
+  };
+}
+
 function parseStoredState(raw: string | null): PersistedStudyState | null {
   if (!raw) {
     return null;
@@ -124,30 +170,7 @@ function parseStoredState(raw: string | null): PersistedStudyState | null {
 
   try {
     const parsed = JSON.parse(raw) as Partial<PersistedStudyState>;
-    const recentQuestionIdsByKey: Record<string, string[]> = {};
-    if (isPlainObject(parsed.recentQuestionIdsByKey)) {
-      for (const [key, ids] of Object.entries(parsed.recentQuestionIdsByKey)) {
-        recentQuestionIdsByKey[key] = filterStringArray(ids).slice(-MAX_RECENT_QUESTION_IDS);
-      }
-    }
-
-    return {
-      sectionProgress: isPlainObject(parsed.sectionProgress)
-        ? (parsed.sectionProgress as Record<string, SectionProgressRecord>)
-        : {},
-      conceptPerformance: isPlainObject(parsed.conceptPerformance)
-        ? (parsed.conceptPerformance as Record<string, ConceptPerformance>)
-        : {},
-      recentQuestionIdsByKey,
-      bookmarkedTopicIds: filterStringArray(parsed.bookmarkedTopicIds),
-      notesByTopic: isPlainObject(parsed.notesByTopic)
-        ? (parsed.notesByTopic as Record<string, string>)
-        : {},
-      quizAttempts: Array.isArray(parsed.quizAttempts) ? parsed.quizAttempts : [],
-      emulatorConfig: isPlainObject(parsed.emulatorConfig)
-        ? { ...DEFAULT_EMULATOR_CONFIG, ...parsed.emulatorConfig }
-        : DEFAULT_EMULATOR_CONFIG,
-    };
+    return normalizeStudyStateObject(parsed);
   } catch {
     return null;
   }
@@ -166,7 +189,7 @@ function migrateLegacyV1State(rawV1: string | null): PersistedStudyState {
     };
     return {
       ...DEFAULT_STUDY_STATE,
-      bookmarkedTopicIds: filterStringArray(parsed.bookmarkedTopicIds),
+      bookmarkedTopicIds: filterStringArray(parsed.bookmarkedTopicIds).slice(0, 200),
       notesByTopic: isPlainObject(parsed.notesByTopic)
         ? (parsed.notesByTopic as Record<string, string>)
         : {},
@@ -182,6 +205,115 @@ function migrateLegacyV1State(rawV1: string | null): PersistedStudyState {
   }
 }
 
+function hasAnyStudyProgress(state: PersistedStudyState): boolean {
+  return (
+    Object.keys(state.sectionProgress).length > 0 ||
+    Object.keys(state.conceptPerformance).length > 0 ||
+    state.bookmarkedTopicIds.length > 0 ||
+    Object.values(state.notesByTopic).some((note) => note.trim().length > 0) ||
+    state.quizAttempts.length > 0
+  );
+}
+
+function mergeStudyStates(
+  cloud: PersistedStudyState,
+  local: PersistedStudyState
+): PersistedStudyState {
+  const sectionProgress: Record<string, SectionProgressRecord> = {
+    ...cloud.sectionProgress,
+  };
+  for (const [secId, localRec] of Object.entries(local.sectionProgress)) {
+    const cloudRec = sectionProgress[secId];
+    if (!cloudRec) {
+      sectionProgress[secId] = localRec;
+    } else {
+      const bestScorePercent = Math.max(
+        cloudRec.bestScorePercent,
+        localRec.bestScorePercent
+      );
+      const localNewer = localRec.lastAttemptAt > cloudRec.lastAttemptAt;
+      sectionProgress[secId] = {
+        ...cloudRec,
+        bestScorePercent,
+        lastScorePercent: localNewer
+          ? localRec.lastScorePercent
+          : cloudRec.lastScorePercent,
+        attempts: Math.max(cloudRec.attempts, localRec.attempts),
+        status: scoreToSectionStatus(bestScorePercent),
+        lastAttemptAt: Math.max(cloudRec.lastAttemptAt, localRec.lastAttemptAt),
+      };
+    }
+  }
+
+  const conceptPerformance: Record<string, ConceptPerformance> = {
+    ...cloud.conceptPerformance,
+  };
+  for (const [key, localItem] of Object.entries(local.conceptPerformance)) {
+    const cloudItem = conceptPerformance[key];
+    if (!cloudItem || localItem.attempts > cloudItem.attempts) {
+      conceptPerformance[key] = localItem;
+    }
+  }
+
+  const recentQuestionIdsByKey: Record<string, string[]> = {
+    ...cloud.recentQuestionIdsByKey,
+  };
+  for (const [key, localIds] of Object.entries(local.recentQuestionIdsByKey)) {
+    const cloudIds = recentQuestionIdsByKey[key] ?? [];
+    const merged = Array.from(new Set([...cloudIds, ...localIds])).slice(
+      -MAX_RECENT_QUESTION_IDS
+    );
+    recentQuestionIdsByKey[key] = merged;
+  }
+
+  const bookmarkedTopicIds = Array.from(
+    new Set([...cloud.bookmarkedTopicIds, ...local.bookmarkedTopicIds])
+  ).slice(0, 200);
+
+  const notesByTopic: Record<string, string> = { ...cloud.notesByTopic };
+  for (const [topicId, localNote] of Object.entries(local.notesByTopic)) {
+    if (localNote.trim() && !notesByTopic[topicId]?.trim()) {
+      notesByTopic[topicId] = localNote;
+    }
+  }
+
+  const attemptsById = new Map<string, QuizAttemptSummary>();
+  for (const attempt of [...cloud.quizAttempts, ...local.quizAttempts]) {
+    if (!attemptsById.has(attempt.id)) {
+      attemptsById.set(attempt.id, attempt);
+    }
+  }
+  const quizAttempts = Array.from(attemptsById.values())
+    .sort((a, b) => b.timestamp - a.timestamp)
+    .slice(0, 100);
+
+  return {
+    sectionProgress,
+    conceptPerformance,
+    recentQuestionIdsByKey,
+    bookmarkedTopicIds,
+    notesByTopic,
+    quizAttempts,
+    emulatorConfig: cloud.emulatorConfig ?? local.emulatorConfig,
+  };
+}
+
+function stripUndefined<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value.map((item) => stripUndefined(item)) as unknown as T;
+  }
+  if (isPlainObject(value)) {
+    const cleaned: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value)) {
+      if (v !== undefined) {
+        cleaned[k] = stripUndefined(v);
+      }
+    }
+    return cleaned as T;
+  }
+  return value;
+}
+
 function isStaticQuestionId(questionId: string): boolean {
   return (
     Boolean(questionId) &&
@@ -191,8 +323,19 @@ function isStaticQuestionId(questionId: string): boolean {
 }
 
 export function StudyProvider({ children }: { children: React.ReactNode }) {
+  const { user, canAccessApp } = useAuth();
   const [hydrated, setHydrated] = useState(false);
   const [state, setState] = useState<PersistedStudyState>(DEFAULT_STUDY_STATE);
+  const [syncStatus, setSyncStatus] = useState<StudySyncStatus>('local');
+  const [syncError, setSyncError] = useState<string | null>(null);
+
+  const stateRef = useRef<PersistedStudyState>(DEFAULT_STUDY_STATE);
+  stateRef.current = state;
+
+  const cloudReadyRef = useRef(false);
+  const dirtyVersionRef = useRef(0);
+  const lastWrittenTimestampRef = useRef(0);
+  const syncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     const v2Parsed = parseStoredState(window.localStorage.getItem(STORAGE_KEY));
@@ -212,6 +355,197 @@ export function StudyProvider({ children }: { children: React.ReactNode }) {
     }
   }, [hydrated, state]);
 
+  const writeProgressToCloud = useCallback(
+    async (
+      uid: string,
+      email: string,
+      nextState: PersistedStudyState
+    ): Promise<void> => {
+      const updatedAt = Date.now();
+      lastWrittenTimestampRef.current = updatedAt;
+      setSyncStatus('syncing');
+      setSyncError(null);
+
+      const payload = stripUndefined({
+        uid,
+        email: normalizeEmail(email),
+        schemaVersion: PROGRESS_SCHEMA_VERSION,
+        updatedAt,
+        sectionProgress: nextState.sectionProgress,
+        conceptPerformance: nextState.conceptPerformance,
+        recentQuestionIdsByKey: nextState.recentQuestionIdsByKey,
+        bookmarkedTopicIds: nextState.bookmarkedTopicIds.slice(0, 200),
+        notesByTopic: nextState.notesByTopic,
+        quizAttempts: nextState.quizAttempts.slice(0, 100),
+        emulatorConfig: nextState.emulatorConfig,
+      });
+
+      try {
+        await setDoc(doc(db, 'userProgress', uid), payload);
+        setSyncStatus('synced');
+      } catch (error) {
+        const errInfo = buildFirestoreErrorInfo(
+          error,
+          OperationType.WRITE,
+          `userProgress/${uid}`
+        );
+        console.error('Firestore Error: ', JSON.stringify(errInfo));
+        setSyncStatus('error');
+        setSyncError('Could not save progress to cloud.');
+      }
+    },
+    []
+  );
+
+  const scheduleCloudSync = useCallback(
+    (nextState: PersistedStudyState, immediate = false) => {
+      if (!user || !user.email || !canAccessApp || !cloudReadyRef.current) {
+        return;
+      }
+      dirtyVersionRef.current += 1;
+      if (syncTimerRef.current) {
+        clearTimeout(syncTimerRef.current);
+        syncTimerRef.current = null;
+      }
+      const uid = user.uid;
+      const email = user.email;
+      if (immediate) {
+        void writeProgressToCloud(uid, email, nextState);
+        return;
+      }
+      setSyncStatus('syncing');
+      syncTimerRef.current = setTimeout(() => {
+        syncTimerRef.current = null;
+        void writeProgressToCloud(uid, email, stateRef.current);
+      }, 600);
+    },
+    [user, canAccessApp, writeProgressToCloud]
+  );
+
+  // Sync progress with Firestore when signed in with Google.
+  useEffect(() => {
+    if (!hydrated) {
+      return;
+    }
+
+    if (!user || !user.email || !canAccessApp) {
+      cloudReadyRef.current = false;
+      if (syncTimerRef.current) {
+        clearTimeout(syncTimerRef.current);
+        syncTimerRef.current = null;
+      }
+      setSyncStatus('local');
+      setSyncError(null);
+      return;
+    }
+
+    let cancelled = false;
+    let unsubscribe: Unsubscribe | null = null;
+    const uid = user.uid;
+    const email = user.email;
+    const progressRef = doc(db, 'userProgress', uid);
+
+    cloudReadyRef.current = false;
+    setSyncStatus('syncing');
+    setSyncError(null);
+
+    const bootstrapSync = async () => {
+      try {
+        const initialSnap = await getDoc(progressRef);
+        if (cancelled) {
+          return;
+        }
+
+        const localState = stateRef.current;
+        if (initialSnap.exists()) {
+          const cloudState = normalizeStudyStateObject(
+            initialSnap.data() as Partial<PersistedStudyState>
+          );
+          const merged = hasAnyStudyProgress(localState)
+            ? mergeStudyStates(cloudState, localState)
+            : cloudState;
+          setState(merged);
+          cloudReadyRef.current = true;
+
+          // Persist merged guest progress into cloud if local had additional data.
+          if (JSON.stringify(merged) !== JSON.stringify(cloudState)) {
+            await writeProgressToCloud(uid, email, merged);
+          } else {
+            setSyncStatus('synced');
+          }
+        } else {
+          cloudReadyRef.current = true;
+          if (hasAnyStudyProgress(localState)) {
+            await writeProgressToCloud(uid, email, localState);
+          } else {
+            setSyncStatus('synced');
+          }
+        }
+
+        if (cancelled) {
+          return;
+        }
+
+        unsubscribe = onSnapshot(
+          progressRef,
+          (snapshot) => {
+            if (!snapshot.exists() || snapshot.metadata.hasPendingWrites) {
+              return;
+            }
+            const data = snapshot.data() as Partial<PersistedStudyState> & {
+              updatedAt?: number;
+            };
+            if (
+              typeof data.updatedAt === 'number' &&
+              data.updatedAt <= lastWrittenTimestampRef.current
+            ) {
+              return;
+            }
+            const remoteState = normalizeStudyStateObject(data);
+            setState(remoteState);
+            setSyncStatus('synced');
+            setSyncError(null);
+          },
+          (error) => {
+            const errInfo = buildFirestoreErrorInfo(
+              error,
+              OperationType.GET,
+              `userProgress/${uid}`
+            );
+            console.error('Firestore Error: ', JSON.stringify(errInfo));
+            setSyncStatus('error');
+            setSyncError('Cloud sync interrupted.');
+          }
+        );
+      } catch (error) {
+        if (cancelled) {
+          return;
+        }
+        const errInfo = buildFirestoreErrorInfo(
+          error,
+          OperationType.GET,
+          `userProgress/${uid}`
+        );
+        console.error('Firestore Error: ', JSON.stringify(errInfo));
+        cloudReadyRef.current = true;
+        setSyncStatus('error');
+        setSyncError('Unable to load cloud progress.');
+      }
+    };
+
+    void bootstrapSync();
+
+    return () => {
+      cancelled = true;
+      cloudReadyRef.current = false;
+      if (syncTimerRef.current) {
+        clearTimeout(syncTimerRef.current);
+        syncTimerRef.current = null;
+      }
+      unsubscribe?.();
+    };
+  }, [hydrated, user, canAccessApp, writeProgressToCloud]);
+
   const masteredTopicIds = useMemo(() => {
     return ALL_TOPICS.filter(
       (topic) =>
@@ -225,25 +559,37 @@ export function StudyProvider({ children }: { children: React.ReactNode }) {
     ).map((topic) => topic.id);
   }, [state.sectionProgress]);
 
-  const toggleTopicBookmarked = useCallback((topicId: string) => {
-    setState((prev) => {
-      const exists = prev.bookmarkedTopicIds.includes(topicId);
-      const bookmarkedTopicIds = exists
-        ? prev.bookmarkedTopicIds.filter((id) => id !== topicId)
-        : [...prev.bookmarkedTopicIds, topicId];
-      return { ...prev, bookmarkedTopicIds };
-    });
-  }, []);
+  const toggleTopicBookmarked = useCallback(
+    (topicId: string) => {
+      setState((prev) => {
+        const exists = prev.bookmarkedTopicIds.includes(topicId);
+        const bookmarkedTopicIds = exists
+          ? prev.bookmarkedTopicIds.filter((id) => id !== topicId)
+          : [...prev.bookmarkedTopicIds, topicId];
+        const next = { ...prev, bookmarkedTopicIds };
+        scheduleCloudSync(next);
+        return next;
+      });
+    },
+    [scheduleCloudSync]
+  );
 
-  const saveTopicNote = useCallback((topicId: string, note: string) => {
-    setState((prev) => ({
-      ...prev,
-      notesByTopic: {
-        ...prev.notesByTopic,
-        [topicId]: note,
-      },
-    }));
-  }, []);
+  const saveTopicNote = useCallback(
+    (topicId: string, note: string) => {
+      setState((prev) => {
+        const next = {
+          ...prev,
+          notesByTopic: {
+            ...prev.notesByTopic,
+            [topicId]: note,
+          },
+        };
+        scheduleCloudSync(next);
+        return next;
+      });
+    },
+    [scheduleCloudSync]
+  );
 
   const recordQuizAttempt = useCallback((attempt: QuizAttemptSummary) => {
     setState((prev) => {
@@ -322,22 +668,31 @@ export function StudyProvider({ children }: { children: React.ReactNode }) {
         }
       }
 
-      return {
+      const next = {
         ...prev,
         quizAttempts,
         sectionProgress,
         conceptPerformance,
         recentQuestionIdsByKey,
       };
+      scheduleCloudSync(next);
+      return next;
     });
-  }, []);
+  }, [scheduleCloudSync]);
 
-  const setEmulatorConfig = useCallback((config: EmulatorConnectionConfig) => {
-    setState((prev) => ({
-      ...prev,
-      emulatorConfig: config,
-    }));
-  }, []);
+  const setEmulatorConfig = useCallback(
+    (config: EmulatorConnectionConfig) => {
+      setState((prev) => {
+        const next = {
+          ...prev,
+          emulatorConfig: config,
+        };
+        scheduleCloudSync(next);
+        return next;
+      });
+    },
+    [scheduleCloudSync]
+  );
 
   const getSectionStatus = useCallback(
     (sectionId: string): SectionProgressRecord | null => {
@@ -498,18 +853,24 @@ export function StudyProvider({ children }: { children: React.ReactNode }) {
   );
 
   const resetProgress = useCallback(() => {
-    setState((prev) => ({
-      ...prev,
-      sectionProgress: {},
-      conceptPerformance: {},
-      recentQuestionIdsByKey: {},
-      quizAttempts: [],
-    }));
-  }, []);
+    setState((prev) => {
+      const next = {
+        ...prev,
+        sectionProgress: {},
+        conceptPerformance: {},
+        recentQuestionIdsByKey: {},
+        quizAttempts: [],
+      };
+      scheduleCloudSync(next, true);
+      return next;
+    });
+  }, [scheduleCloudSync]);
 
   const value = useMemo<StudyStoreContextValue>(
     () => ({
       hydrated,
+      syncStatus,
+      syncError,
       masteredTopicIds,
       completedTopicIds: masteredTopicIds,
       bookmarkedTopicIds: state.bookmarkedTopicIds,
@@ -532,6 +893,8 @@ export function StudyProvider({ children }: { children: React.ReactNode }) {
     }),
     [
       hydrated,
+      syncStatus,
+      syncError,
       masteredTopicIds,
       state,
       toggleTopicBookmarked,

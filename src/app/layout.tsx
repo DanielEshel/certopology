@@ -1,7 +1,10 @@
 import type { Metadata, Viewport } from 'next';
 import { Inter, JetBrains_Mono } from 'next/font/google';
+import { DevAccessGate } from '@/components/auth/DevAccessGate';
+import { DevAccessManagerModal } from '@/components/auth/DevAccessManagerModal';
 import { Navbar } from '@/components/layout/Navbar';
 import { ThemeProvider } from '@/components/layout/ThemeProvider';
+import { AuthProvider } from '@/lib/auth';
 import { StudyProvider } from '@/lib/store';
 import './globals.css';
 
@@ -45,12 +48,17 @@ export default function RootLayout({
     >
       <body className="min-h-screen bg-[#FAFAFA] font-sans text-[#09090B] antialiased selection:bg-blue-600/15 selection:text-blue-700 dark:bg-[#09090B] dark:text-[#FAFAFA] dark:selection:bg-blue-500/25 dark:selection:text-blue-300">
         <ThemeProvider>
-          <StudyProvider>
-            <div className="flex min-h-screen flex-col overflow-x-clip">
-              <Navbar />
-              <main className="flex-1">{children}</main>
-            </div>
-          </StudyProvider>
+          <AuthProvider>
+            <DevAccessGate>
+              <StudyProvider>
+                <div className="flex min-h-screen flex-col overflow-x-clip">
+                  <Navbar />
+                  <main className="flex-1">{children}</main>
+                </div>
+                <DevAccessManagerModal />
+              </StudyProvider>
+            </DevAccessGate>
+          </AuthProvider>
         </ThemeProvider>
       </body>
     </html>

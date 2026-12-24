@@ -1,0 +1,132 @@
+{
+  "entities": {
+    "DevAccessEntry": {
+      "title": "Dev Environment Access Entry",
+      "description": "Controls which Google accounts are approved, pending, or revoked for the Certopology dev website. Document ID is the normalized lowercase email address.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "description": "Normalized lowercase Google account email matching the document ID.",
+          "maxLength": 254,
+          "pattern": "^[a-z0-9._%+-]+@[a-z0-9.-]+[.][a-z]{2,}$"
+        },
+        "status": {
+          "type": "string",
+          "description": "Access state controlled by esheld23@gmail.com.",
+          "enum": ["pending", "approved", "revoked"]
+        },
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID populated when the user requests access.",
+          "maxLength": 128
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Google account display name.",
+          "maxLength": 120
+        },
+        "photoURL": {
+          "type": "string",
+          "description": "Google account avatar URL.",
+          "maxLength": 500
+        },
+        "note": {
+          "type": "string",
+          "description": "Optional note from the requester or admin.",
+          "maxLength": 300
+        },
+        "requestedAt": {
+          "type": "number",
+          "description": "Epoch milliseconds when access was requested."
+        },
+        "updatedAt": {
+          "type": "number",
+          "description": "Epoch milliseconds of the last status update."
+        },
+        "updatedBy": {
+          "type": "string",
+          "description": "Normalized email of the user or admin who last updated the entry.",
+          "maxLength": 254
+        }
+      },
+      "required": ["email", "status", "updatedAt", "updatedBy"]
+    },
+    "UserProgress": {
+      "title": "User Study Progress",
+      "description": "Cloud-synced Certopology study progress for a signed-in Google user. Document ID is the Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID matching the document ID.",
+          "maxLength": 128
+        },
+        "email": {
+          "type": "string",
+          "description": "Owner normalized lowercase Google account email.",
+          "maxLength": 254
+        },
+        "schemaVersion": {
+          "type": "integer",
+          "description": "Study progress schema version (2)."
+        },
+        "updatedAt": {
+          "type": "number",
+          "description": "Epoch milliseconds when progress was last synced."
+        },
+        "sectionProgress": {
+          "type": "object",
+          "description": "Map of sectionId to SectionProgressRecord."
+        },
+        "conceptPerformance": {
+          "type": "object",
+          "description": "Map of topicId::conceptTag to ConceptPerformance."
+        },
+        "recentQuestionIdsByKey": {
+          "type": "object",
+          "description": "Map of topic/section key to recently served static question IDs."
+        },
+        "bookmarkedTopicIds": {
+          "type": "array",
+          "description": "List of bookmarked topic IDs."
+        },
+        "notesByTopic": {
+          "type": "object",
+          "description": "Map of topicId to freeform study notes."
+        },
+        "quizAttempts": {
+          "type": "array",
+          "description": "Most recent quiz attempt summaries (up to 100)."
+        },
+        "emulatorConfig": {
+          "type": "object",
+          "description": "Preferred lab emulator connection settings."
+        }
+      },
+      "required": [
+        "uid",
+        "email",
+        "schemaVersion",
+        "updatedAt",
+        "sectionProgress",
+        "conceptPerformance",
+        "recentQuestionIdsByKey",
+        "bookmarkedTopicIds",
+        "notesByTopic",
+        "quizAttempts",
+        "emulatorConfig"
+      ]
+    }
+  },
+  "firestore": {
+    "/devAccess/{emailKey}": {
+      "schema": "DevAccessEntry",
+      "description": "Dev environment access requests and approvals managed by esheld23@gmail.com."
+    },
+    "/userProgress/{userId}": {
+      "schema": "UserProgress",
+      "description": "Per-user study progress synced across devices for signed-in Google accounts."
+    }
+  }
+}

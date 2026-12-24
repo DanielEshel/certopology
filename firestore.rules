@@ -1,0 +1,219 @@
+rules_version = '2';
+
+// Assumed Data Model:
+// - Collection devAccess (ID: normalized lowercase Google email, <= 254 chars)
+//   fields: email (string, required, immutable, == emailKey), status (string, required: 'pending' | 'approved' | 'revoked'),
+//           uid (string, optional, <= 128), displayName (string, optional, <= 120),
+//           photoURL (string, optional, https URL <= 500), note (string, optional, <= 300),
+//           requestedAt (number, optional, > 0), updatedAt (number, required, > 0),
+//           updatedBy (string, required, valid lowercase email <= 254).
+// - Collection userProgress (ID: Firebase Auth UID)
+//   fields: uid (string, required, immutable, == userId), email (string, required, == caller email),
+//           schemaVersion (int, required, == 2), updatedAt (number, required, > 0),
+//           sectionProgress (map, <= 500), conceptPerformance (map, <= 2000),
+//           recentQuestionIdsByKey (map, <= 500), bookmarkedTopicIds (list, <= 200),
+//           notesByTopic (map, <= 200), quizAttempts (list, <= 100),
+//           emulatorConfig (map, validated schema, <= 15).
+//
+// Access Matrix:
+// - devAccess/{emailKey}:
+//   get: admin (esheld23@gmail.com) or caller whose verified Google email matches emailKey;
+//   list: admin only;
+//   create: admin (for any non-admin emailKey) or self-request with status == 'pending' and uid == request.auth.uid;
+//   update: admin only (email immutable, emailKey != admin);
+//   delete: admin only (emailKey != admin).
+// - userProgress/{userId}:
+//   get: owner only (verified Google account with request.auth.uid == userId);
+//   list: denied;
+//   create/update: owner only with strict schema validation and immutable uid;
+//   delete: owner only.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isGoogleAuthenticated() {
+      return request.auth != null
+        && request.auth.token.firebase.sign_in_provider == 'google.com'
+        && request.auth.token.email_verified == true
+        && request.auth.token.email is string
+        && request.auth.token.email.size() > 0;
+    }
+
+    function isAdmin() {
+      return isGoogleAuthenticated()
+        && request.auth.token.email.lower() == 'esheld23@gmail.com';
+    }
+
+    function isSelfEmail(emailKey) {
+      return isGoogleAuthenticated()
+        && request.auth.token.email.lower() == emailKey;
+    }
+
+    function isOwner(userId) {
+      return isGoogleAuthenticated() && request.auth.uid == userId;
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidNormalizedEmail(email) {
+      return email is string
+        && email.size() > 0
+        && email.size() <= 254
+        && email.matches("^[a-z0-9._%+-]+@[a-z0-9.-]+[.][a-z]{2,}$");
+    }
+
+    function isValidPhotoUrl(url) {
+      return url is string
+        && url.size() > 0
+        && url.size() <= 500
+        && url.matches("^https://.*");
+    }
+
+    function isValidDevAccessEntry(data, emailKey) {
+      return isValidNormalizedEmail(emailKey)
+        && data.keys().hasAll(['email', 'status', 'updatedAt', 'updatedBy'])
+        && data.keys().hasOnly([
+          'email',
+          'status',
+          'uid',
+          'displayName',
+          'photoURL',
+          'note',
+          'requestedAt',
+          'updatedAt',
+          'updatedBy'
+        ])
+        && data.email is string
+        && data.email == emailKey
+        && data.status is string
+        && data.status in ['pending', 'approved', 'revoked']
+        && data.updatedAt is number
+        && data.updatedAt > 0
+        && isValidNormalizedEmail(data.updatedBy)
+        && (!('uid' in data) || (data.uid is string && data.uid.size() > 0 && data.uid.size() <= 128))
+        && (!('displayName' in data) || (data.displayName is string && data.displayName.size() > 0 && data.displayName.size() <= 120))
+        && (!('photoURL' in data) || isValidPhotoUrl(data.photoURL))
+        && (!('note' in data) || (data.note is string && data.note.size() > 0 && data.note.size() <= 300))
+        && (!('requestedAt' in data) || (data.requestedAt is number && data.requestedAt > 0));
+    }
+
+    function isValidEmulatorConfig(cfg) {
+      return cfg is map
+        && cfg.size() <= 15
+        && cfg.keys().hasAll(['provider', 'host', 'port', 'useTls', 'wsBridgeUrl'])
+        && cfg.keys().hasOnly([
+          'provider',
+          'host',
+          'port',
+          'useTls',
+          'username',
+          'wsBridgeUrl',
+          'activeProjectId'
+        ])
+        && cfg.provider is string
+        && cfg.provider in ['simulated', 'gns3']
+        && cfg.host is string
+        && cfg.host.size() <= 255
+        && cfg.port is int
+        && cfg.port >= 1
+        && cfg.port <= 65535
+        && cfg.useTls is bool
+        && cfg.wsBridgeUrl is string
+        && cfg.wsBridgeUrl.size() <= 500
+        && (!('username' in cfg) || (cfg.username is string && cfg.username.size() <= 120))
+        && (!('activeProjectId' in cfg) || (cfg.activeProjectId is string && cfg.activeProjectId.size() <= 128));
+    }
+
+    function isValidUserProgress(data, userId) {
+      return data.keys().hasAll([
+          'uid',
+          'email',
+          'schemaVersion',
+          'updatedAt',
+          'sectionProgress',
+          'conceptPerformance',
+          'recentQuestionIdsByKey',
+          'bookmarkedTopicIds',
+          'notesByTopic',
+          'quizAttempts',
+          'emulatorConfig'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'email',
+          'schemaVersion',
+          'updatedAt',
+          'sectionProgress',
+          'conceptPerformance',
+          'recentQuestionIdsByKey',
+          'bookmarkedTopicIds',
+          'notesByTopic',
+          'quizAttempts',
+          'emulatorConfig'
+        ])
+        && data.uid is string
+        && data.uid == userId
+        && data.uid.size() > 0
+        && data.uid.size() <= 128
+        && isValidNormalizedEmail(data.email)
+        && data.schemaVersion is int
+        && data.schemaVersion == 2
+        && data.updatedAt is number
+        && data.updatedAt > 0
+        && data.sectionProgress is map
+        && data.sectionProgress.size() <= 500
+        && data.conceptPerformance is map
+        && data.conceptPerformance.size() <= 2000
+        && data.recentQuestionIdsByKey is map
+        && data.recentQuestionIdsByKey.size() <= 500
+        && data.bookmarkedTopicIds is list
+        && data.bookmarkedTopicIds.size() <= 200
+        && data.notesByTopic is map
+        && data.notesByTopic.size() <= 200
+        && data.quizAttempts is list
+        && data.quizAttempts.size() <= 100
+        && isValidEmulatorConfig(data.emulatorConfig);
+    }
+
+    match /devAccess/{emailKey} {
+      allow get: if isAdmin() || isSelfEmail(emailKey);
+      allow list: if isAdmin();
+      allow create: if emailKey != 'esheld23@gmail.com'
+        && isValidDevAccessEntry(request.resource.data, emailKey)
+        && (
+          (isAdmin() && request.resource.data.updatedBy == 'esheld23@gmail.com')
+          || (
+            isSelfEmail(emailKey)
+            && request.resource.data.status == 'pending'
+            && ('uid' in request.resource.data)
+            && request.resource.data.uid == request.auth.uid
+            && request.resource.data.updatedBy == emailKey
+          )
+        );
+      allow update: if isAdmin()
+        && emailKey != 'esheld23@gmail.com'
+        && isValidDevAccessEntry(request.resource.data, emailKey)
+        && areImmutableFieldsUnchanged(['email'])
+        && request.resource.data.updatedBy == 'esheld23@gmail.com';
+      allow delete: if isAdmin() && emailKey != 'esheld23@gmail.com';
+    }
+
+    match /userProgress/{userId} {
+      allow get: if isOwner(userId);
+      allow list: if false;
+      allow create: if isOwner(userId)
+        && isValidUserProgress(request.resource.data, userId)
+        && request.resource.data.email == request.auth.token.email.lower();
+      allow update: if isOwner(userId)
+        && isValidUserProgress(request.resource.data, userId)
+        && areImmutableFieldsUnchanged(['uid'])
+        && request.resource.data.email == request.auth.token.email.lower();
+      allow delete: if isOwner(userId);
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

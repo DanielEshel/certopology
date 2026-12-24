@@ -37,3 +37,17 @@
 3. **Starter Tier deployment rules:**
    - Always deploy using `scripts/deploy/deploy-*.sh` or `scripts/deploy/ship-*.sh` (which build locally, prune `devDependencies`, and upload via `gcloud alpha run deploy --no-build --run-upload --max=1 --no-cpu-boost`).
    - Do not add a `Dockerfile`, run `gcloud services enable`, or change the region away from `europe-west2` while on Starter Tier.
+
+## Authentication & Environment Separation (Firebase Auth + Firestore)
+
+- **Firebase Auth Provider:** Google accounts only (`signInWithPopup` + `GoogleAuthProvider`).
+- **Firestore Database:** `certopology-db` (`europe-west2`, Enterprise free-tier-limited), configured in `firebase-applet-config.json`.
+- **Same code across `dev` and `main` (zero branch-specific auth edits):**
+  - `scripts/deploy/deploy.sh dev` sets `NEXT_PUBLIC_APP_ENV=dev` and `APP_ENV=dev` (and `src/lib/app-env.ts` also enforces `'dev'` on `certopology-dev*` hosts). Dev always requires an approved Google account (no guest access); only `esheld23@gmail.com` can approve/revoke accounts via the in-app **Dev Access** manager.
+  - `scripts/deploy/deploy.sh prod` sets `NEXT_PUBLIC_APP_ENV=prod` and `APP_ENV=prod` (and `src/lib/app-env.ts` also enforces `'prod'` on `certopology.cloud.run` / `certopology-*` hosts). Production always allows guests with optional Google Sign-In to sync study progress to Firestore.
+  - Merging `dev` into `main` via `npm run ship:prod` never alters dev vs. prod auth behavior.
+- **Security Rules:** Stored in `firestore.rules` (data model in `firebase-blueprint.json`). Deploy updates via:
+  ```bash
+  gcloud alpha firebase security-rules release "cloud.firestore/certopology-db" \
+    --source=firestore.rules --project="glossy-scene-z4flp" --quiet
+  ```
