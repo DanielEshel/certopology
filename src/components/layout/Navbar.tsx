@@ -189,10 +189,10 @@ export function Navbar() {
 
   return (
     <>
-      <header className="sticky top-0 z-40 h-14 border-b border-zinc-200 bg-white/85 backdrop-blur-md dark:border-zinc-800 dark:bg-[#09090B]/85">
-        <div className="mx-auto flex h-full max-w-7xl items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
+      <header className="sticky top-0 z-40 border-b border-zinc-200 bg-white/85 backdrop-blur-md dark:border-zinc-800 dark:bg-[#09090B]/85">
+        <div className="mx-auto flex min-h-14 max-w-7xl flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 py-2 sm:px-6 md:flex-nowrap md:py-0 lg:px-8">
           {/* Left region */}
-          <div className="flex min-w-0 items-center gap-3 sm:gap-4">
+          <div className="flex min-w-0 items-center gap-2.5 sm:gap-4">
             {isExamMode && activeCert ? (
               <>
                 <Link
@@ -297,12 +297,12 @@ export function Navbar() {
             </nav>
           ) : null}
 
-          {/* Right actions */}
-          <div className="flex shrink-0 items-center gap-2">
+          {/* Right actions — wraps cleanly onto a second row on narrow mobile screens */}
+          <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-1.5 sm:gap-2">
             <button
               type="button"
               onClick={() => setSearchOpen(true)}
-              className="inline-flex h-8 items-center gap-2 rounded-lg border border-zinc-200 bg-zinc-50/90 px-2.5 text-xs font-medium text-zinc-500 transition-colors hover:border-zinc-300 hover:bg-zinc-100 hover:text-zinc-900 dark:border-zinc-800 dark:bg-zinc-900/80 dark:text-zinc-400 dark:hover:border-zinc-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+              className="inline-flex h-9 shrink-0 items-center gap-2 rounded-lg border border-zinc-200 bg-zinc-50/90 px-2.5 text-xs font-medium text-zinc-500 transition-colors hover:border-zinc-300 hover:bg-zinc-100 hover:text-zinc-900 dark:border-zinc-800 dark:bg-zinc-900/80 dark:text-zinc-400 dark:hover:border-zinc-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-100 sm:h-8"
               aria-label="Quick search"
             >
               <Search className="h-3.5 w-3.5" />
@@ -324,7 +324,7 @@ export function Navbar() {
             <button
               type="button"
               onClick={toggleTheme}
-              className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-600 transition-colors hover:bg-zinc-100 hover:text-zinc-950 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-50 sm:h-8 sm:w-8"
+              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-600 transition-colors hover:bg-zinc-100 hover:text-zinc-950 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-50 sm:h-8 sm:w-8"
               aria-label={
                 theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'
               }
@@ -343,7 +343,7 @@ export function Navbar() {
               type="button"
               onClick={() => setMobileMenuOpen((prev) => !prev)}
               className={cn(
-                'inline-flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-600 transition-colors hover:bg-zinc-100 hover:text-zinc-950 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-50 sm:h-8 sm:w-8',
+                'inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-600 transition-colors hover:bg-zinc-100 hover:text-zinc-950 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-50 sm:h-8 sm:w-8',
                 isExamMode ? 'lg:hidden' : 'md:hidden'
               )}
               aria-label="Toggle navigation menu"

@@ -73,18 +73,18 @@ export function AccountMenu() {
           onClick={() => void signInWithGoogle()}
           disabled={signingIn}
           title="Sign in with Google to save and sync your progress across devices"
-          className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-2.5 text-xs font-medium text-zinc-600 transition-colors hover:bg-zinc-100 hover:text-zinc-950 disabled:opacity-60 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-zinc-50 sm:h-8"
+          className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-2.5 text-xs font-medium text-zinc-600 transition-colors hover:bg-zinc-100 hover:text-zinc-950 disabled:opacity-60 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-zinc-50 sm:h-8"
         >
           {signingIn ? (
             <Loader2 className="h-3.5 w-3.5 animate-spin" />
           ) : (
             <LogIn className="h-3.5 w-3.5" />
           )}
-          <span className="hidden sm:inline">Sign in</span>
+          <span>Sign in</span>
         </button>
 
         {authError || popupFallbackUrl ? (
-          <div className="absolute right-0 mt-2 w-72 rounded-xl border border-zinc-200 bg-white p-3 shadow-lg dark:border-zinc-800 dark:bg-[#111113]">
+          <div className="absolute right-0 z-50 mt-2 w-72 max-w-[calc(100vw-2rem)] rounded-xl border border-zinc-200 bg-white p-3 shadow-lg dark:border-zinc-800 dark:bg-[#111113]">
             {authError ? (
               <div className="flex items-start justify-between gap-2 text-xs text-rose-700 dark:text-rose-300">
                 <div className="flex items-start gap-1.5">
@@ -121,16 +121,16 @@ export function AccountMenu() {
   const initial = (user.displayName ?? user.email ?? 'U').slice(0, 1).toUpperCase();
 
   return (
-    <div ref={containerRef} className="relative flex items-center gap-1.5">
+    <div ref={containerRef} className="relative flex shrink-0 items-center gap-1.5">
       {isAdmin && (isDevEnv || pendingRequestCount > 0) ? (
         <button
           type="button"
           onClick={() => setDevManagerOpen(true)}
           title="Manage approved users for certopology-dev.cloud.run"
-          className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50/90 px-2 text-xs font-medium text-amber-800 transition-colors hover:bg-amber-100 dark:border-amber-900/70 dark:bg-amber-950/50 dark:text-amber-300 dark:hover:bg-amber-950"
+          className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50/90 px-2.5 text-xs font-medium text-amber-800 transition-colors hover:bg-amber-100 dark:border-amber-900/70 dark:bg-amber-950/50 dark:text-amber-300 dark:hover:bg-amber-950 sm:h-8"
         >
           <ShieldCheck className="h-3.5 w-3.5" />
-          <span className="hidden xl:inline">Dev Access</span>
+          <span className="whitespace-nowrap">Dev Access</span>
           {pendingRequestCount > 0 ? (
             <span className="inline-flex min-w-[16px] items-center justify-center rounded-full bg-amber-600 px-1 font-mono text-[10px] font-semibold text-white">
               {pendingRequestCount}
