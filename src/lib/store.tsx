@@ -9,6 +9,7 @@ import React, {
   useState,
 } from 'react';
 import { ENARSI_TOPICS } from '@/data/enarsi';
+import { CCNA_TOPICS } from '@/data/ccna';
 import { DEFAULT_EMULATOR_CONFIG } from '@/lib/emulator';
 import type {
   ConceptPerformance,
@@ -18,6 +19,8 @@ import type {
   TopicMasteryStatus,
 } from '@/types/quiz';
 import type { EmulatorConnectionConfig } from '@/types/topology';
+
+const ALL_TOPICS = [...ENARSI_TOPICS, ...CCNA_TOPICS];
 
 const STORAGE_KEY = 'certopology-study-v2';
 const LEGACY_STORAGE_KEY = 'certopology-study-v1';
@@ -36,7 +39,7 @@ export function scoreToSectionStatus(scorePercent: number): SectionMasteryStatus
 }
 
 const TOPIC_SECTION_IDS = new Map<string, string[]>(
-  ENARSI_TOPICS.map((topic) => [topic.id, topic.sections.map((section) => section.id)])
+  ALL_TOPICS.map((topic) => [topic.id, topic.sections.map((section) => section.id)])
 );
 
 interface PersistedStudyState {
@@ -210,7 +213,7 @@ export function StudyProvider({ children }: { children: React.ReactNode }) {
   }, [hydrated, state]);
 
   const masteredTopicIds = useMemo(() => {
-    return ENARSI_TOPICS.filter(
+    return ALL_TOPICS.filter(
       (topic) =>
         topic.sections.length > 0 &&
         topic.sections.every(

@@ -1,7 +1,13 @@
 import type { QuestionCoreScope, QuestionScope, QuizQuestion, Topic } from '@/types';
 import { ENARSI_TOPICS } from '@/data/enarsi';
 import { ENARSI_QUESTIONS } from '@/data/enarsi/questions';
+import { CCNA_TOPICS } from '@/data/ccna';
+import { CCNA_QUESTIONS } from '@/data/ccna/questions';
 import { generateDynamicPool, generateDynamicQuestionsForTopic } from './dynamic-questions';
+
+const ALL_TOPICS: Topic[] = [...ENARSI_TOPICS, ...CCNA_TOPICS];
+const ALL_QUESTIONS: QuizQuestion[] = [...ENARSI_QUESTIONS, ...CCNA_QUESTIONS];
+const DYNAMIC_ENABLED_CERTS = new Set(['ccnp-enarsi', 'ccna-200-301']);
 
 export interface BuildQuizOptions {
   certId: string;
@@ -35,11 +41,11 @@ function isCoreScope(scope: QuestionScope): scope is QuestionCoreScope {
 }
 
 function getQuestionsByCert(certId: string): QuizQuestion[] {
-  return ENARSI_QUESTIONS.filter((question) => question.certId === certId);
+  return ALL_QUESTIONS.filter((question) => question.certId === certId);
 }
 
 function getTopicsByCert(certId: string): Topic[] {
-  return ENARSI_TOPICS.filter((topic) => topic.certId === certId);
+  return ALL_TOPICS.filter((topic) => topic.certId === certId);
 }
 
 function getRelatedTopicQuestions(
@@ -225,9 +231,9 @@ export function buildQuiz(options: BuildQuizOptions): QuizQuestion[] {
 
   const rotatedStatic = prioritizeUnseen(pool, options.excludeIds, true);
 
-  // Inject fresh procedural dynamic questions on shuffled ENARSI quiz runs
+  // Inject fresh procedural dynamic questions on shuffled quiz runs for enabled certs
   let combined = rotatedStatic;
-  if (options.includeDynamic !== false && options.certId === 'ccnp-enarsi') {
+  if (options.includeDynamic !== false && DYNAMIC_ENABLED_CERTS.has(options.certId)) {
     const scopeFilter = isCoreScope(options.scope) ? options.scope : undefined;
     const targetTopicIds = options.topicId
       ? [options.topicId]
@@ -291,10 +297,9 @@ export function buildSectionVerificationQuiz(
   const orderedOtherStatic = prioritizeUnseen(otherTopicStatic, options.excludeIds, true);
 
   // Target 3-4 fresh procedural questions on every section quiz attempt
-  const dynamicTarget =
-    options.certId === 'ccnp-enarsi'
-      ? Math.min(4, Math.max(2, Math.floor(targetCount * 0.35)))
-      : 0;
+  const dynamicTarget = DYNAMIC_ENABLED_CERTS.has(options.certId)
+    ? Math.min(4, Math.max(2, Math.floor(targetCount * 0.35)))
+    : 0;
   const dynamicQuestions =
     dynamicTarget > 0
       ? generateDynamicQuestionsForTopic(options.topicId, options.sectionId, dynamicTarget)
@@ -329,7 +334,7 @@ export function buildSectionVerificationQuiz(
   }
 
   // 4. Fallback if pool still short (e.g., extra dynamic questions)
-  if (selected.length < targetCount && options.certId === 'ccnp-enarsi') {
+  if (selected.length < targetCount && DYNAMIC_ENABLED_CERTS.has(options.certId)) {
     const extraDynamic = generateDynamicQuestionsForTopic(
       options.topicId,
       options.sectionId,
@@ -381,7 +386,7 @@ export function buildWeaknessDrillQuiz(
 
   // Generate fresh procedural questions for the weak topics, prioritizing matching conceptTags
   const dynamicCandidates: QuizQuestion[] = [];
-  if (certId === 'ccnp-enarsi') {
+  if (DYNAMIC_ENABLED_CERTS.has(certId)) {
     for (const topicId of weakTopicIds) {
       dynamicCandidates.push(...generateDynamicQuestionsForTopic(topicId, undefined, 3));
     }

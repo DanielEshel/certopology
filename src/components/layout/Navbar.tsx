@@ -117,6 +117,11 @@ export function Navbar() {
           href: '/certs/ccnp-enarsi',
           active: pathname.startsWith('/certs/ccnp-enarsi'),
         },
+        {
+          label: '200-301 CCNA',
+          href: '/certs/ccna-200-301',
+          active: pathname.startsWith('/certs/ccna-200-301'),
+        },
       ];
     }
 

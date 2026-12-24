@@ -15,8 +15,10 @@ import {
   Wrench,
   X,
 } from 'lucide-react';
-import { CERTIFICATIONS, ENARSI_TOPICS } from '@/data';
+import { CERTIFICATIONS, CCNA_TOPICS, ENARSI_TOPICS } from '@/data';
 import { cn, getProtocolBadgeClasses } from '@/lib/utils';
+
+const ALL_ACTIVE_TOPICS = [...CCNA_TOPICS, ...ENARSI_TOPICS];
 
 export interface CommandSearchProps {
   open: boolean;
@@ -37,7 +39,34 @@ interface SearchResultItem {
   disabled?: boolean;
 }
 
-const ENARSI_SHORTCUTS: SearchResultItem[] = [
+const CERT_SHORTCUTS: SearchResultItem[] = [
+  {
+    id: 'shortcut-ccna-overview',
+    kind: 'shortcut',
+    shortcutIcon: 'overview',
+    title: 'CCNA Overview',
+    subtitle: '200-301 CCNA (v1.1) mastery dashboard across 6 domains & 20 topics',
+    href: '/certs/ccna-200-301',
+    badge: 'CCNA',
+  },
+  {
+    id: 'shortcut-ccna-quiz',
+    kind: 'shortcut',
+    shortcutIcon: 'quiz',
+    title: 'CCNA Exam Quiz',
+    subtitle: 'Scoped CCNA v1.1 practice assessments & subnetting drills',
+    href: '/certs/ccna-200-301/quiz',
+    badge: 'CCNA',
+  },
+  {
+    id: 'shortcut-ccna-lab-builder',
+    kind: 'shortcut',
+    shortcutIcon: 'lab',
+    title: 'CCNA Lab Builder',
+    subtitle: 'Interactive Step-Ladder CCNA topologies & cumulative integrations',
+    href: '/certs/ccna-200-301/lab-builder',
+    badge: 'CCNA',
+  },
   {
     id: 'shortcut-enarsi-overview',
     kind: 'shortcut',
@@ -45,34 +74,43 @@ const ENARSI_SHORTCUTS: SearchResultItem[] = [
     title: 'ENARSI Overview',
     subtitle: '300-410 ENARSI mastery dashboard across 4 domains & 18 topics',
     href: '/certs/ccnp-enarsi',
-    badge: 'Active',
+    badge: 'ENARSI',
   },
   {
     id: 'shortcut-weak-areas',
     kind: 'shortcut',
     shortcutIcon: 'weak-areas',
-    title: 'Weak Areas Diagnostics',
+    title: 'ENARSI Weak Areas',
     subtitle: 'Concept-level weakness radar, missed counts, and targeted drills',
     href: '/certs/ccnp-enarsi/weak-areas',
+    badge: 'Radar',
+  },
+  {
+    id: 'shortcut-ccna-weak-areas',
+    kind: 'shortcut',
+    shortcutIcon: 'weak-areas',
+    title: 'CCNA Weak Areas',
+    subtitle: 'CCNA concept-level weakness radar and targeted drills',
+    href: '/certs/ccna-200-301/weak-areas',
     badge: 'Radar',
   },
   {
     id: 'shortcut-enarsi-quiz',
     kind: 'shortcut',
     shortcutIcon: 'quiz',
-    title: 'Custom Exam Quiz',
+    title: 'ENARSI Exam Quiz',
     subtitle: 'Scoped protocol, CLI, and multi-domain practice assessments',
     href: '/certs/ccnp-enarsi/quiz',
-    badge: 'Quiz',
+    badge: 'ENARSI',
   },
   {
     id: 'shortcut-lab-builder',
     kind: 'shortcut',
     shortcutIcon: 'lab',
-    title: 'Cumulative Lab Builder',
+    title: 'ENARSI Lab Builder',
     subtitle: 'Dynamic multi-protocol labs layered by your 90%+ mastered topics',
     href: '/certs/ccnp-enarsi/lab-builder',
-    badge: 'Lab',
+    badge: 'ENARSI',
   },
 ];
 
@@ -125,22 +163,23 @@ export function CommandSearch({ open, onClose }: CommandSearchProps) {
     const trimmed = query.trim().toLowerCase();
 
     if (!trimmed) {
-      const featuredTopics: SearchResultItem[] = ENARSI_TOPICS.slice(0, 6).map(
-        (topic) => ({
-          id: `topic-${topic.id}`,
-          kind: 'topic',
-          title: topic.title,
-          subtitle: topic.subtitle,
-          href: `/certs/ccnp-enarsi/topics/${topic.id}`,
-          badge: topic.blueprintCode,
-          tags: topic.protocolTags.slice(0, 3),
-        })
-      );
+      const featuredTopics: SearchResultItem[] = [
+        ...CCNA_TOPICS.slice(0, 3),
+        ...ENARSI_TOPICS.slice(0, 3),
+      ].map((topic) => ({
+        id: `topic-${topic.id}`,
+        kind: 'topic',
+        title: topic.title,
+        subtitle: `${topic.certId === 'ccna-200-301' ? 'CCNA' : 'ENARSI'} · ${topic.subtitle}`,
+        href: `/certs/${topic.certId}/topics/${topic.id}`,
+        badge: `${topic.certId === 'ccna-200-301' ? 'CCNA' : 'ENARSI'} ${topic.blueprintCode}`,
+        tags: topic.protocolTags.slice(0, 3),
+      }));
 
-      return [...ENARSI_SHORTCUTS, ...featuredTopics];
+      return [...CERT_SHORTCUTS.slice(0, 4), ...featuredTopics];
     }
 
-    const shortcutMatches = ENARSI_SHORTCUTS.filter((shortcut) =>
+    const shortcutMatches = CERT_SHORTCUTS.filter((shortcut) =>
       `${shortcut.title} ${shortcut.subtitle} ${shortcut.badge ?? ''}`
         .toLowerCase()
         .includes(trimmed)
@@ -179,7 +218,8 @@ export function CommandSearch({ open, onClose }: CommandSearchProps) {
     const topicMatches: SearchResultItem[] = [];
     const sectionMatches: SearchResultItem[] = [];
 
-    for (const topic of ENARSI_TOPICS) {
+    for (const topic of ALL_ACTIVE_TOPICS) {
+      const certLabel = topic.certId === 'ccna-200-301' ? 'CCNA' : 'ENARSI';
       const matchedCommand = topic.cliCommands.find((cmd) => {
         const cmdText = [
           cmd.title,
@@ -200,6 +240,7 @@ export function CommandSearch({ open, onClose }: CommandSearchProps) {
       });
 
       const topicText = [
+        certLabel,
         topic.blueprintCode,
         topic.title,
         topic.subtitle,
@@ -215,9 +256,9 @@ export function CommandSearch({ open, onClose }: CommandSearchProps) {
           id: `topic-${topic.id}`,
           kind: 'topic',
           title: topic.title,
-          subtitle: topic.subtitle,
-          href: `/certs/ccnp-enarsi/topics/${topic.id}`,
-          badge: topic.blueprintCode,
+          subtitle: `${certLabel} · ${topic.subtitle}`,
+          href: `/certs/${topic.certId}/topics/${topic.id}`,
+          badge: `${certLabel} ${topic.blueprintCode}`,
           tags: topic.protocolTags.slice(0, 3),
           matchedCli: matchedCommand ? matchedCommand.syntax : undefined,
           matchedDoc: matchedDoc
@@ -234,8 +275,8 @@ export function CommandSearch({ open, onClose }: CommandSearchProps) {
             id: `section-${topic.id}-${section.id}`,
             kind: 'section',
             title: section.heading,
-            subtitle: `${topic.blueprintCode} ${topic.title} — ${section.summary}`,
-            href: `/certs/ccnp-enarsi/topics/${topic.id}?section=${section.id}`,
+            subtitle: `${certLabel} ${topic.blueprintCode} ${topic.title} — ${section.summary}`,
+            href: `/certs/${topic.certId}/topics/${topic.id}?section=${section.id}`,
             badge: 'Part',
             tags: topic.protocolTags.slice(0, 2),
           });
@@ -248,8 +289,8 @@ export function CommandSearch({ open, onClose }: CommandSearchProps) {
               id: `lesson-${topic.id}-${lesson.id}`,
               kind: 'section',
               title: lesson.heading,
-              subtitle: `${topic.blueprintCode} ${topic.title} · ${section.heading}`,
-              href: `/certs/ccnp-enarsi/topics/${topic.id}?section=${lesson.id}`,
+              subtitle: `${certLabel} ${topic.blueprintCode} ${topic.title} · ${section.heading}`,
+              href: `/certs/${topic.certId}/topics/${topic.id}?section=${lesson.id}`,
               badge: 'Lesson',
               tags: topic.protocolTags.slice(0, 2),
             });
@@ -333,7 +374,7 @@ export function CommandSearch({ open, onClose }: CommandSearchProps) {
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search certifications, ENARSI topics, sections, CLI commands, or Cisco docs..."
+            placeholder="Search certifications, CCNA & ENARSI topics, sections, CLI commands, or Cisco docs..."
             className="w-full bg-transparent text-sm text-zinc-950 placeholder:text-zinc-400 focus:outline-none dark:text-zinc-50 dark:placeholder:text-zinc-500"
           />
           {query ? (
@@ -468,7 +509,7 @@ export function CommandSearch({ open, onClose }: CommandSearchProps) {
               <kbd className="font-mono font-semibold">↵</kbd> open
             </span>
           </div>
-          <span>18 ENARSI topics · Sections, CLI, RFC &amp; Cisco Docs</span>
+          <span>{ALL_ACTIVE_TOPICS.length} active topics (CCNA &amp; ENARSI) · Sections, CLI, RFC &amp; Cisco Docs</span>
         </div>
       </div>
     </div>

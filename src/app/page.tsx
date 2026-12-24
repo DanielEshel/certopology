@@ -13,7 +13,7 @@ const PILLARS = [
     icon: BookOpen,
     title: 'Deep Protocol Lessons & Diagrams',
     description:
-      'Packet headers, edge cases, inter-equipment flows, and official Cisco docs across all 18 ENARSI subjects.',
+      'Packet headers, edge cases, inter-equipment flows, and official Cisco docs across all 38 active CCNA & ENARSI subjects.',
   },
   {
     icon: ShieldCheck,
@@ -47,12 +47,21 @@ export default function HomePage() {
 
           <p className="mt-4 max-w-2xl text-sm leading-relaxed text-zinc-600 dark:text-zinc-400 sm:text-base">
             Certopology pairs exhaustive Cisco IOS-XE protocol engineering
-            lessons and packet diagrams with 90%+ gated section verification
-            quizzes, concept-level weakness diagnostics, and cumulative
-            multi-protocol lab building.
+            lessons and packet diagrams across CCNA 200-301 (v1.1) and CCNP
+            ENARSI 300-410 with 90%+ gated section verification quizzes,
+            concept-level weakness diagnostics, and cumulative multi-protocol
+            lab building.
           </p>
 
           <div className="mt-7 flex flex-wrap items-center gap-3">
+            <Link
+              href="/certs/ccna-200-301"
+              className="inline-flex items-center gap-2 rounded-lg bg-sky-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-sky-700 dark:bg-sky-500 dark:hover:bg-sky-600"
+            >
+              <span>Enter CCNA 200-301 Workspace</span>
+              <ArrowRight className="h-4 w-4" />
+            </Link>
+
             <Link
               href="/certs/ccnp-enarsi"
               className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-blue-700 dark:bg-blue-500 dark:hover:bg-blue-600"

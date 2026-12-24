@@ -13,6 +13,8 @@
  */
 import { ENARSI_LAB_TOPOLOGY_PLANS } from '../../src/data/enarsi/lab-topologies';
 import { ENARSI_LAB_INTEGRATIONS } from '../../src/data/enarsi/lab-integrations';
+import { CCNA_LAB_TOPOLOGY_PLANS } from '../../src/data/ccna/lab-topologies';
+import { CCNA_LAB_INTEGRATIONS } from '../../src/data/ccna/lab-integrations';
 import {
   CARD_HEIGHT,
   CARD_WIDTH,
@@ -53,78 +55,97 @@ function isOutOfBounds(r: BoxRect, canvasW: number, canvasH: number): boolean {
 const issues: AuditIssue[] = [];
 let totalChecks = 0;
 
-// Structural validation across all integration definitions
+const ALL_INTEGRATIONS = [...ENARSI_LAB_INTEGRATIONS, ...CCNA_LAB_INTEGRATIONS];
+const ALL_PLANS = { ...ENARSI_LAB_TOPOLOGY_PLANS, ...CCNA_LAB_TOPOLOGY_PLANS };
+
+// Structural validation across all integration definitions (per cert)
 let zeroDevCount = 0;
 let oneDevCount = 0;
 let multiDevCount = 0;
 
-for (const mod of ENARSI_LAB_INTEGRATIONS) {
-  if (mod.addedDevices.length === 0) zeroDevCount++;
-  else if (mod.addedDevices.length === 1) oneDevCount++;
-  else multiDevCount++;
+for (const [certLabel, mods] of [
+  ['ENARSI', ENARSI_LAB_INTEGRATIONS],
+  ['CCNA', CCNA_LAB_INTEGRATIONS],
+] as const) {
+  let cZero = 0;
+  let cOne = 0;
+  let cMulti = 0;
 
-  if (mod.configSnippets.length === 0 && mod.addedDevices.length === 0) {
-    issues.push({
-      severity: 'error',
-      topicId: mod.id,
-      step: 0,
-      zoom: 1,
-      category: 'integration-structure',
-      detail: `Integration ${mod.id} has neither configSnippets nor addedDevices`,
-    });
-  }
-  if (mod.verificationCommands.length < 1) {
-    issues.push({
-      severity: 'error',
-      topicId: mod.id,
-      step: 0,
-      zoom: 1,
-      category: 'integration-structure',
-      detail: `Integration ${mod.id} must define at least 1 verificationCommand`,
-    });
-  }
-  if (mod.troubleshootingTwist.trim().length < 20) {
-    issues.push({
-      severity: 'error',
-      topicId: mod.id,
-      step: 0,
-      zoom: 1,
-      category: 'integration-structure',
-      detail: `Integration ${mod.id} must define a detailed troubleshootingTwist`,
-    });
-  }
-  for (const dev of mod.addedDevices) {
-    const linked = mod.addedLinks.some(
-      (l) => l.source === dev.id || l.target === dev.id
-    );
-    if (!linked) {
+  for (const mod of mods) {
+    if (mod.addedDevices.length === 0) {
+      cZero++;
+      zeroDevCount++;
+    } else if (mod.addedDevices.length === 1) {
+      cOne++;
+      oneDevCount++;
+    } else {
+      cMulti++;
+      multiDevCount++;
+    }
+
+    if (mod.configSnippets.length === 0 && mod.addedDevices.length === 0) {
       issues.push({
         severity: 'error',
         topicId: mod.id,
         step: 0,
         zoom: 1,
-        category: 'orphan-added-device',
-        detail: `Added device ${dev.id} in ${mod.id} is not connected by any addedLink`,
+        category: 'integration-structure',
+        detail: `[${certLabel}] Integration ${mod.id} has neither configSnippets nor addedDevices`,
       });
     }
+    if (mod.verificationCommands.length < 1) {
+      issues.push({
+        severity: 'error',
+        topicId: mod.id,
+        step: 0,
+        zoom: 1,
+        category: 'integration-structure',
+        detail: `[${certLabel}] Integration ${mod.id} must define at least 1 verificationCommand`,
+      });
+    }
+    if (mod.troubleshootingTwist.trim().length < 20) {
+      issues.push({
+        severity: 'error',
+        topicId: mod.id,
+        step: 0,
+        zoom: 1,
+        category: 'integration-structure',
+        detail: `[${certLabel}] Integration ${mod.id} must define a detailed troubleshootingTwist`,
+      });
+    }
+    for (const dev of mod.addedDevices) {
+      const linked = mod.addedLinks.some(
+        (l) => l.source === dev.id || l.target === dev.id
+      );
+      if (!linked) {
+        issues.push({
+          severity: 'error',
+          topicId: mod.id,
+          step: 0,
+          zoom: 1,
+          category: 'orphan-added-device',
+          detail: `[${certLabel}] Added device ${dev.id} in ${mod.id} is not connected by any addedLink`,
+        });
+      }
+    }
+  }
+
+  if (cZero === 0 || cOne === 0 || cMulti === 0) {
+    issues.push({
+      severity: 'error',
+      topicId: `global-${certLabel.toLowerCase()}`,
+      step: 0,
+      zoom: 1,
+      category: 'integration-distribution',
+      detail: `[${certLabel}] Expected non-empty 0-dev, 1-dev, and 2+-dev extensions (got ${cZero}/${cOne}/${cMulti})`,
+    });
   }
 }
 
-if (zeroDevCount === 0 || oneDevCount === 0 || multiDevCount === 0) {
-  issues.push({
-    severity: 'error',
-    topicId: 'global',
-    step: 0,
-    zoom: 1,
-    category: 'integration-distribution',
-    detail: `Expected non-empty 0-dev, 1-dev, and 2+-dev extensions (got ${zeroDevCount}/${oneDevCount}/${multiDevCount})`,
-  });
-}
-
-const plans = Object.values(ENARSI_LAB_TOPOLOGY_PLANS);
+const plans = Object.values(ALL_PLANS);
 
 for (const plan of plans) {
-  const applicableIntegrations = ENARSI_LAB_INTEGRATIONS.filter((m) =>
+  const applicableIntegrations = ALL_INTEGRATIONS.filter((m) =>
     m.applicableToTopicIds.includes(plan.topicId)
   );
   if (applicableIntegrations.length < 2) {
@@ -529,7 +550,7 @@ const errors = issues.filter((i) => i.severity === 'error');
 const warns = issues.filter((i) => i.severity === 'warn');
 
 console.log(
-  `Audited ${plans.length} labs (${totalChecks} step×zoom layouts, ${ENARSI_LAB_INTEGRATIONS.length} integrations: ${zeroDevCount} 0-dev / ${oneDevCount} 1-dev / ${multiDevCount} 2+-dev): ${errors.length} errors, ${warns.length} warnings.`
+  `Audited ${plans.length} labs (${totalChecks} step×zoom layouts, ${ALL_INTEGRATIONS.length} integrations: ${zeroDevCount} 0-dev / ${oneDevCount} 1-dev / ${multiDevCount} 2+-dev): ${errors.length} errors, ${warns.length} warnings.`
 );
 
 const byCategory = new Map<string, number>();

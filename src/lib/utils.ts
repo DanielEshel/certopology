@@ -20,14 +20,30 @@ export function getProtocolBadgeClasses(tag: string): string {
     return 'bg-violet-50 text-violet-700 border-violet-200 dark:bg-violet-950/50 dark:text-violet-300 dark:border-violet-800/60';
   }
 
-  if (normalized.includes('mpls') || normalized.includes('dmvpn')) {
+  if (
+    normalized.includes('mpls') ||
+    normalized.includes('dmvpn') ||
+    normalized.includes('switching') ||
+    normalized.includes('vlan') ||
+    normalized.includes('stp') ||
+    normalized.includes('etherchannel')
+  ) {
     return 'bg-cyan-50 text-cyan-700 border-cyan-200 dark:bg-cyan-950/50 dark:text-cyan-300 dark:border-cyan-800/60';
+  }
+
+  if (normalized.includes('wireless') || normalized.includes('automation')) {
+    return 'bg-violet-50 text-violet-700 border-violet-200 dark:bg-violet-950/50 dark:text-violet-300 dark:border-violet-800/60';
+  }
+
+  if (normalized.includes('qos')) {
+    return 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800/60';
   }
 
   if (
     normalized.includes('security') ||
     normalized.includes('aaa') ||
-    normalized.includes('ipv6')
+    normalized.includes('ipv6') ||
+    normalized.includes('acl')
   ) {
     return 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-800/60';
   }
@@ -35,7 +51,8 @@ export function getProtocolBadgeClasses(tag: string): string {
   if (
     normalized.includes('services') ||
     normalized.includes('dhcp') ||
-    normalized.includes('management')
+    normalized.includes('management') ||
+    normalized.includes('nat')
   ) {
     return 'bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-950/50 dark:text-sky-300 dark:border-sky-800/60';
   }
@@ -44,7 +61,10 @@ export function getProtocolBadgeClasses(tag: string): string {
     normalized.includes('vrf') ||
     normalized.includes('pbr') ||
     normalized.includes('redistribution') ||
-    normalized.includes('routing')
+    normalized.includes('routing') ||
+    normalized.includes('subnetting') ||
+    normalized.includes('fundamentals') ||
+    normalized.includes('fhrp')
   ) {
     return 'bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/50 dark:text-blue-300 dark:border-blue-800/60';
   }

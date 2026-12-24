@@ -94,12 +94,12 @@ export const CERTIFICATIONS: CertificationMeta[] = [
     vendorLabel: 'Cisco',
     track: 'CCNA',
     level: 'Associate',
-    status: 'planned',
+    status: 'active',
     examVersion: 'v1.1',
     durationMinutes: 120,
     questionCountRange: '100-120 questions',
     description:
-      'Foundational Cisco certification covering network fundamentals, LAN switching, IPv4/IPv6 routing, IP services, security fundamentals, and automation.',
+      'Foundational Cisco certification covering network fundamentals, LAN switching and wireless, IPv4/IPv6 connectivity, IP services, security fundamentals, and automation with AI Ops and Terraform.',
     accentColor: '#0EA5E9',
     tags: ['Fundamentals', 'VLANs', 'OSPF', 'IPv4/IPv6', 'Security', 'Automation'],
     domains: [
@@ -108,48 +108,80 @@ export const CERTIFICATIONS: CertificationMeta[] = [
         number: '1.0',
         title: 'Network Fundamentals',
         weightPercent: 20,
-        description: 'OSI/TCP-IP models, cabling, IPv4/IPv6 addressing, and wireless basics.',
-        topicIds: [],
+        description:
+          'Devices, topologies, TCP/UDP, containers and VRFs, cabling and PoE, switching, IPv4/VLSM, IPv6/EUI-64, client OS checks, and wireless RF.',
+        topicIds: [
+          'ccna-network-architectures',
+          'ccna-cabling-interfaces-switching',
+          'ccna-ipv4-subnetting-vlsm',
+          'ccna-ipv6-addressing',
+          'ccna-wireless-fundamentals',
+        ],
       },
       {
         id: 'ccna-d2',
         number: '2.0',
         title: 'Network Access',
         weightPercent: 20,
-        description: 'VLANs, 802.1Q trunks, EtherChannel, Rapid PVST+, and WLC configuration.',
-        topicIds: [],
+        description:
+          'VLANs, 802.1Q trunks, DTP/VTP, CDP/LLDP, L2/L3 EtherChannel, Rapid PVST+ and STP toolkit, Cisco wireless architectures, CAPWAP, WLC LAG, and QoS profiles.',
+        topicIds: [
+          'ccna-vlans-trunking',
+          'ccna-cdp-lldp-etherchannel',
+          'ccna-rstp-spanning-tree',
+          'ccna-cisco-wireless-wlc',
+        ],
       },
       {
         id: 'ccna-d3',
         number: '3.0',
         title: 'IP Connectivity',
         weightPercent: 25,
-        description: 'Routing table decisions, static routes, single-area OSPFv2, and FHRP.',
-        topicIds: [],
+        description:
+          'Routing table lookups, LPM/AD, IPv4/IPv6 static and floating static routes, single-area OSPFv2, and FHRP (HSRP, VRRP, GLBP).',
+        topicIds: [
+          'ccna-routing-table-static',
+          'ccna-ospfv2-single-area',
+          'ccna-fhrp-redundancy',
+        ],
       },
       {
         id: 'ccna-d4',
         number: '4.0',
         title: 'IP Services',
         weightPercent: 10,
-        description: 'NAT, NTP, DHCP, DNS, SNMP, Syslog, and QoS PHB concepts.',
-        topicIds: [],
+        description:
+          'Static/dynamic NAT and PAT overload, DHCP server/client/relay, DNS, NTP, SNMPv3, Syslog, QoS PHB, SSHv2, and TFTP/FTP/SCP.',
+        topicIds: [
+          'ccna-nat-pat',
+          'ccna-dhcp-dns-ntp',
+          'ccna-snmp-syslog-qos-mgmt',
+        ],
       },
       {
         id: 'ccna-d5',
         number: '5.0',
         title: 'Security Fundamentals',
         weightPercent: 15,
-        description: 'ACLs, port security, DHCP snooping, DAI, and WPA2/WPA3.',
-        topicIds: [],
+        description:
+          'Threats, hardening, MFA/biometrics, IPsec VPNs, AAA (TACACS+/RADIUS), IPv4 ACLs, Port Security, DHCP Snooping, DAI, and WPA2/WPA3.',
+        topicIds: [
+          'ccna-security-threats-aaa-vpn',
+          'ccna-ipv4-acls',
+          'ccna-layer2-wireless-security',
+        ],
       },
       {
         id: 'ccna-d6',
         number: '6.0',
         title: 'Automation and Programmability',
         weightPercent: 10,
-        description: 'Controller-based networking, REST APIs, JSON, and Ansible/Terraform.',
-        topicIds: [],
+        description:
+          'Controller-based SDN, Catalyst Center and SD-Access, predictive vs. generative AI Ops, REST APIs, JSON encoding, Ansible, and Terraform.',
+        topicIds: [
+          'ccna-sdn-controller-architectures',
+          'ccna-rest-apis-json-automation',
+        ],
       },
     ],
   },

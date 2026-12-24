@@ -14,7 +14,19 @@ export type ProtocolTag =
   | 'DHCP'
   | 'Services'
   | 'Troubleshooting'
-  | 'Routing';
+  | 'Routing'
+  | 'Fundamentals'
+  | 'Switching'
+  | 'VLANs'
+  | 'STP'
+  | 'EtherChannel'
+  | 'Wireless'
+  | 'Subnetting'
+  | 'FHRP'
+  | 'NAT'
+  | 'ACLs'
+  | 'Automation'
+  | 'QoS';
 
 export type DiagramTone = 'blue' | 'emerald' | 'amber' | 'violet' | 'cyan' | 'rose' | 'zinc';
 

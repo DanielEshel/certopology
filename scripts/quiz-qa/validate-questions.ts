@@ -8,6 +8,13 @@ import {
   ENARSI_QUESTIONS_EXPANDED,
 } from '../../src/data/enarsi/questions';
 import { ENARSI_TOPICS } from '../../src/data/enarsi/index';
+import {
+  CCNA_QUESTIONS,
+  CCNA_QUESTIONS_D1_D2,
+  CCNA_QUESTIONS_D3_D4,
+  CCNA_QUESTIONS_D5_D6,
+} from '../../src/data/ccna/questions';
+import { CCNA_TOPICS } from '../../src/data/ccna/index';
 import { generateDynamicQuestionsForTopic } from '../../src/lib/dynamic-questions';
 import type { QuizQuestion } from '../../src/types';
 
@@ -84,6 +91,7 @@ function validateAndMeasurePool(
   let longestCorr = 0;
   let strictLongest = 0;
   let sumRatio = 0;
+  const isAggregate = poolName.includes('ALL STATIC');
 
   for (const q of questions) {
     if (!validTopicIds.has(q.topicId)) {
@@ -176,7 +184,7 @@ function validateAndMeasurePool(
       reasons.push('giveaway_because_in_correct_only');
     }
 
-    if (reasons.length > 0 && poolName !== 'ALL STATIC') {
+    if (reasons.length > 0 && !isAggregate) {
       flagged.push({ id: q.id, pool: poolName, reasons });
     }
   }
@@ -195,15 +203,18 @@ function validateAndMeasurePool(
 function main() {
   const { strict, outFlagged, exportCatalog, dynamicPerTopic } = parseArgs(process.argv.slice(2));
 
-  const validTopicIds = new Set(ENARSI_TOPICS.map((t) => t.id));
-  const validSectionIds = new Set(ENARSI_TOPICS.flatMap((t) => t.sections.map((s) => s.id)));
+  const ALL_QUESTIONS: QuizQuestion[] = [...ENARSI_QUESTIONS, ...CCNA_QUESTIONS];
+  const enarsiTopicIds = new Set(ENARSI_TOPICS.map((t) => t.id));
+  const enarsiSectionIds = new Set(ENARSI_TOPICS.flatMap((t) => t.sections.map((s) => s.id)));
+  const ccnaTopicIds = new Set(CCNA_TOPICS.map((t) => t.id));
+  const ccnaSectionIds = new Set(CCNA_TOPICS.flatMap((t) => t.sections.map((s) => s.id)));
 
   const structuralErrors: string[] = [];
   const flagged: FlaggedEntry[] = [];
 
-  // Duplicate ID check across static questions
+  // Duplicate ID check across ALL static questions
   const seenIds = new Set<string>();
-  for (const q of ENARSI_QUESTIONS) {
+  for (const q of ALL_QUESTIONS) {
     if (seenIds.has(q.id)) {
       structuralErrors.push(`Duplicate static question ID: ${q.id}`);
     }
@@ -211,7 +222,7 @@ function main() {
   }
 
   // Same-topic prompt Jaccard duplicate check
-  const tokenized = ENARSI_QUESTIONS.map((q) => ({
+  const tokenized = ALL_QUESTIONS.map((q) => ({
     id: q.id,
     topicId: q.topicId,
     tokens: tokenize(q.prompt),
@@ -236,38 +247,49 @@ function main() {
     );
   }
 
-  const normalizedById = new Map(ENARSI_QUESTIONS.map((q) => [q.id, q]));
-  const mapNormalized = (list: QuizQuestion[]): QuizQuestion[] =>
-    list.map((q) => normalizedById.get(q.id) ?? q);
+  const enarsiNormalizedById = new Map(ENARSI_QUESTIONS.map((q) => [q.id, q]));
+  const mapEnarsi = (list: QuizQuestion[]): QuizQuestion[] =>
+    list.map((q) => enarsiNormalizedById.get(q.id) ?? q);
 
-  const pools: Array<[string, QuizQuestion[]]> = [
-    ['d1-d2', mapNormalized(ENARSI_QUESTIONS_D1_D2)],
-    ['d3-d4', mapNormalized(ENARSI_QUESTIONS_D3_D4)],
-    ['expanded', mapNormalized(ENARSI_QUESTIONS_EXPANDED)],
-    ['exam-bank', mapNormalized(ENARSI_QUESTIONS_EXAM_BANK)],
-    ['ALL STATIC', ENARSI_QUESTIONS],
-  ];
-
-  // Dynamic sampling across all topics
-  const dynamicSample: QuizQuestion[] = [];
+  const enarsiDynamic: QuizQuestion[] = [];
   for (const topic of ENARSI_TOPICS) {
     const generated = generateDynamicQuestionsForTopic(topic.id, undefined, dynamicPerTopic);
     if (generated.length === 0) {
-      structuralErrors.push(`No dynamic questions generated for topic "${topic.id}"`);
+      structuralErrors.push(`No dynamic questions generated for ENARSI topic "${topic.id}"`);
     }
-    dynamicSample.push(...generated);
+    enarsiDynamic.push(...generated);
   }
-  pools.push([`DYNAMIC (${dynamicSample.length})`, dynamicSample]);
 
-  const statsList = pools.map(([name, qs]) =>
-    validateAndMeasurePool(name, qs, validTopicIds, validSectionIds, structuralErrors, flagged)
+  const ccnaDynamic: QuizQuestion[] = [];
+  for (const topic of CCNA_TOPICS) {
+    const generated = generateDynamicQuestionsForTopic(topic.id, undefined, dynamicPerTopic);
+    if (generated.length === 0) {
+      structuralErrors.push(`No dynamic questions generated for CCNA topic "${topic.id}"`);
+    }
+    ccnaDynamic.push(...generated);
+  }
+
+  const statsList: PoolStats[] = [
+    validateAndMeasurePool('d1-d2', mapEnarsi(ENARSI_QUESTIONS_D1_D2), enarsiTopicIds, enarsiSectionIds, structuralErrors, flagged),
+    validateAndMeasurePool('d3-d4', mapEnarsi(ENARSI_QUESTIONS_D3_D4), enarsiTopicIds, enarsiSectionIds, structuralErrors, flagged),
+    validateAndMeasurePool('expanded', mapEnarsi(ENARSI_QUESTIONS_EXPANDED), enarsiTopicIds, enarsiSectionIds, structuralErrors, flagged),
+    validateAndMeasurePool('exam-bank', mapEnarsi(ENARSI_QUESTIONS_EXAM_BANK), enarsiTopicIds, enarsiSectionIds, structuralErrors, flagged),
+    validateAndMeasurePool('ENARSI ALL STATIC', ENARSI_QUESTIONS, enarsiTopicIds, enarsiSectionIds, structuralErrors, flagged),
+    validateAndMeasurePool(`ENARSI DYN (${enarsiDynamic.length})`, enarsiDynamic, enarsiTopicIds, enarsiSectionIds, structuralErrors, flagged),
+    validateAndMeasurePool('ccna-d1-d2', CCNA_QUESTIONS_D1_D2, ccnaTopicIds, ccnaSectionIds, structuralErrors, flagged),
+    validateAndMeasurePool('ccna-d3-d4', CCNA_QUESTIONS_D3_D4, ccnaTopicIds, ccnaSectionIds, structuralErrors, flagged),
+    validateAndMeasurePool('ccna-d5-d6', CCNA_QUESTIONS_D5_D6, ccnaTopicIds, ccnaSectionIds, structuralErrors, flagged),
+    validateAndMeasurePool('CCNA ALL STATIC', CCNA_QUESTIONS, ccnaTopicIds, ccnaSectionIds, structuralErrors, flagged),
+    validateAndMeasurePool(`CCNA DYN (${ccnaDynamic.length})`, ccnaDynamic, ccnaTopicIds, ccnaSectionIds, structuralErrors, flagged),
+  ];
+
+  console.log(
+    `Static questions: ${ALL_QUESTIONS.length} (${ENARSI_QUESTIONS.length} ENARSI + ${CCNA_QUESTIONS.length} CCNA; ${seenIds.size} unique IDs)`
   );
-
-  console.log(`Static ENARSI questions: ${ENARSI_QUESTIONS.length} (${seenIds.size} unique IDs)`);
   for (const s of statsList) {
     const strictPct = s.total > 0 ? ((100 * s.strictLongest) / s.total).toFixed(1) : '0.0';
     console.log(
-      `${s.name.padEnd(16)}: n=${String(s.total).padStart(3)} | longest_corr=${s.longestPct.toFixed(1).padStart(5)}% | strict_longest=${strictPct.padStart(5)}% | avg(c/w)=${s.avgRatio.toFixed(2)}`
+      `${s.name.padEnd(18)}: n=${String(s.total).padStart(3)} | longest_corr=${s.longestPct.toFixed(1).padStart(5)}% | strict_longest=${strictPct.padStart(5)}% | avg(c/w)=${s.avgRatio.toFixed(2)}`
     );
   }
   console.log(`Flagged bias/phrasing outliers: ${flagged.length}`);
@@ -291,8 +313,9 @@ function main() {
 
   if (exportCatalog) {
     fs.mkdirSync(path.dirname(path.resolve(exportCatalog)), { recursive: true });
-    const catalog = ENARSI_QUESTIONS.map((q) => ({
+    const catalog = ALL_QUESTIONS.map((q) => ({
       id: q.id,
+      certId: q.certId,
       topicId: q.topicId,
       sectionId: q.sectionId,
       conceptTag: q.conceptTag,

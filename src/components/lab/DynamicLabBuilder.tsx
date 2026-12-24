@@ -21,8 +21,7 @@ import {
   Wrench,
 } from 'lucide-react';
 import type { Topic } from '@/types/curriculum';
-import { getLabTopologyPlan } from '@/data/enarsi/lab-topologies';
-import { buildCumulativeLab } from '@/lib/lab-builder';
+import { buildCumulativeLab, resolveLabTopologyPlan } from '@/lib/lab-builder';
 import { MASTERY_THRESHOLD_PERCENT, useStudyStore } from '@/lib/store';
 import { cn, getDifficultyBadgeClasses } from '@/lib/utils';
 import { LabTopologyPlanner } from '@/components/lab/LabTopologyPlanner';
@@ -102,7 +101,7 @@ export function DynamicLabBuilder({
   );
 
   const topologyPlan = useMemo(
-    () => getLabTopologyPlan(activeTopic.id),
+    () => resolveLabTopologyPlan(activeTopic.id),
     [activeTopic.id]
   );
 
@@ -166,7 +165,7 @@ export function DynamicLabBuilder({
                 Primary Lab Subject
               </h2>
               <p className="mt-0.5 text-sm text-zinc-600 dark:text-zinc-300">
-                All labs and cross-topic integrations are unlocked immediately — choose any anchor ENARSI topic and toggle cumulative layers freely.
+                All labs and cross-topic integrations are unlocked immediately — choose any anchor topic and toggle cumulative layers freely.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">

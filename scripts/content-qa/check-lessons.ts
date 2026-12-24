@@ -1,5 +1,8 @@
 import { ENARSI_TOPICS } from '../../src/data/enarsi/index';
+import { CCNA_TOPICS } from '../../src/data/ccna/index';
 import type { PacketHeaderDiagram, Topic } from '../../src/types/curriculum';
+
+const ALL_TOPICS: Topic[] = [...ENARSI_TOPICS, ...CCNA_TOPICS];
 
 const KNOWN_ACRONYMS = new Set([
   'OSPF', 'OSPFV2', 'OSPFV3', 'EIGRP', 'DUAL', 'DMVPN', 'NHRP', 'FVRF', 'IVRF',
@@ -35,11 +38,28 @@ const KNOWN_ACRONYMS = new Set([
   'GIADDR', 'CIADDR', 'YIADDR', 'SIADDR', 'CHADDR', 'BOOTP', 'T1', 'T2',
   'TLV', 'TLVS', 'AVP', 'AVPS', 'VSA', 'VSAS', 'CHAP', 'PAP', 'MSCHAP',
   'USM', 'PDU', 'PDUS', 'STRATUM', 'UTC', 'TAI', 'UUID', 'GUID',
-  'ACL', 'ACLS', 'PBR', 'SIA', 'RTP', 'FD', 'RD', 'AD', 'FA', 'DR', 'BDR',
+  'ACL', 'ACLS', 'PBR', 'SIA', 'RTP', 'FD', 'AD', 'FA', 'DR', 'BDR',
   'ABR', 'LSR', 'LER', 'PHP', 'LDP', 'TDP', 'RSVP', 'FEC', 'LSP', 'LSPS',
   'VRF', 'VRFS', 'PE', 'CE', 'P', 'RR', 'RRS', 'AS', 'ASN', 'ASNS', 'RID',
   'CPU', 'RAM', 'WAN', 'LAN', 'MAN', 'SOHO', 'VPN', 'VPNS', 'GRE', 'DMZ',
-  'AAA', 'ACL', 'NAT', 'PAT', 'SSH', 'NTP', 'EEM', 'SPAN', 'PCAP',
+  'AAA', 'SSH', 'NTP', 'EEM', 'PCAP',
+  // CCNA 200-301 v1.1 domain acronyms
+  'CAPWAP', 'DTLS', 'WLAN', 'WLANS', 'SSID', 'BSSID', 'ESSID', 'UPOE', 'LLDP',
+  'LLDPDU', 'LACPDU', 'APIPA', 'SIEM', 'MLAG', 'NGFW', 'BPDU', 'BPDUS', 'PVST',
+  'ROAS', 'CDPV2', 'VLANs', 'VLANS', 'SVIS', 'FHRP', 'HSRPV1', 'HSRPV2', 'VRRPV2',
+  'VRRPV3', 'GLBP', 'CSMA', 'OFDMA', 'MIMO', 'RSSI', 'EIRP', 'UNII', 'WLC',
+  'WLCS', 'LWAPP', 'RBAC', 'SGT', 'SGTS', 'LISP', 'RLOC', 'ISE', 'CRUD', 'HCL',
+  'YAML', 'API', 'APIS', 'RESTFUL', 'URIS', 'HTTP1', 'TLS1', 'DDOS', 'MITM',
+  'MFA', 'SSO', 'WPA', 'WPA2', 'WPA3', 'TKIP', 'CCMP', 'GCMP', 'SAE', 'PMF',
+  'EAP', 'EAPOL', 'DAI', 'CS', 'AF', 'EF', 'LLQ', 'CBWFQ', 'WRED', 'PHB',
+  'PRI', 'CRC', 'FCS', 'SFD', 'MDIX', 'SMF', 'MMF', 'SFP', 'QSFP', 'CAM',
+  'CWR', 'ECE', 'URG', 'ACK', 'PSH', 'RST', 'SYN', 'FIN', 'GUA', 'ULA', 'LLA',
+  'SLLAO', 'TLLAO', 'SDN', 'NBI', 'SBI', 'VNI', 'VNIS', 'GPO', 'RAG', 'LLM',
+  'ML', 'AI', 'OPS', 'NETOPS', 'AIOPS', 'IAC',
+  'FSPL', 'ETSI', 'DSSS', 'OFDM', 'IBSS', 'FDDI', 'SNAP', 'TPMR', 'SSTP',
+  'PVID', 'SPOF', 'GARP', 'CGMP', 'MHSRP', 'NAPT', 'DNSSEC', 'EDNS0', 'FIFO',
+  'CCTV', 'HVAC', 'PBKDF2', 'FIDO2', 'TOTP', 'CNSA', 'NIST', 'HTDB', 'SGACL',
+  'CRLF', 'CIDR', 'HATEOAS', 'IDEMPOTENT', 'SOAP', 'HTTPAPI',
 ]);
 
 function stripBackticks(text: string): string {
@@ -104,23 +124,31 @@ function checkHeaderDiagram(
   });
 }
 
-function parseTopicFilter(argv: string[]): string | null {
+function parseFilters(argv: string[]): { topicFilter: string | null; certFilter: string | null } {
+  let topicFilter: string | null = null;
+  let certFilter: string | null = null;
   for (const arg of argv) {
     if (arg.startsWith('--topic=')) {
-      return arg.slice('--topic='.length).trim() || null;
+      topicFilter = arg.slice('--topic='.length).trim() || null;
+    } else if (arg.startsWith('--cert=')) {
+      certFilter = arg.slice('--cert='.length).trim() || null;
     }
   }
-  return null;
+  return { topicFilter, certFilter };
 }
 
 function main() {
-  const topicFilter = parseTopicFilter(process.argv.slice(2));
-  const topicsToCheck: Topic[] = topicFilter
-    ? ENARSI_TOPICS.filter((t) => t.id === topicFilter)
-    : ENARSI_TOPICS;
+  const { topicFilter, certFilter } = parseFilters(process.argv.slice(2));
+  let topicsToCheck: Topic[] = ALL_TOPICS;
+  if (certFilter) {
+    topicsToCheck = topicsToCheck.filter((t) => t.certId === certFilter);
+  }
+  if (topicFilter) {
+    topicsToCheck = topicsToCheck.filter((t) => t.id === topicFilter);
+  }
 
-  if (topicFilter && topicsToCheck.length === 0) {
-    console.error(`Unknown topic id: ${topicFilter}`);
+  if ((topicFilter || certFilter) && topicsToCheck.length === 0) {
+    console.error(`No matching topics (cert=${certFilter ?? '*'}, topic=${topicFilter ?? '*'})`);
     process.exit(1);
   }
 
@@ -129,8 +157,8 @@ function main() {
   const errors: string[] = [];
   const warnings: string[] = [];
 
-  console.log('ENARSI Lesson QA Summary');
-  console.log('========================');
+  console.log('Certopology Lesson QA Summary (ENARSI + CCNA)');
+  console.log('=============================================');
 
   for (const topic of topicsToCheck) {
     const topicErrors: string[] = [];
@@ -250,7 +278,7 @@ function main() {
     process.exit(1);
   }
 
-  console.log('\nAll checked ENARSI lessons passed QA.');
+  console.log(`\nAll ${topicsToCheck.length} checked lessons passed QA.`);
 }
 
 main();

@@ -1,8 +1,23 @@
 import type { Topic } from '@/types/curriculum';
 import type { BuiltLabSpec, LabBaseDevice, LabIntegrationModule, LabTopologyPlan } from '@/types/lab';
 import { ENARSI_LAB_INTEGRATIONS } from '@/data/enarsi/lab-integrations';
-import { getLabTopologyPlan } from '@/data/enarsi/lab-topologies';
+import { CCNA_LAB_INTEGRATIONS } from '@/data/ccna/lab-integrations';
+import { ENARSI_LAB_TOPOLOGY_PLANS, getLabTopologyPlan } from '@/data/enarsi/lab-topologies';
+import { CCNA_LAB_TOPOLOGY_PLANS } from '@/data/ccna/lab-topologies';
 import { buildIntegrationSteps, type PlannerStep } from '@/lib/topology-layout';
+
+const ALL_LAB_INTEGRATIONS: LabIntegrationModule[] = [
+  ...ENARSI_LAB_INTEGRATIONS,
+  ...CCNA_LAB_INTEGRATIONS,
+];
+
+export function resolveLabTopologyPlan(topicId: string): LabTopologyPlan {
+  return (
+    CCNA_LAB_TOPOLOGY_PLANS[topicId] ??
+    ENARSI_LAB_TOPOLOGY_PLANS[topicId] ??
+    getLabTopologyPlan(topicId)
+  );
+}
 
 function formatResolvedStepCliHint(
   plan: LabTopologyPlan,
@@ -181,13 +196,13 @@ function buildMarkdownExport(
  * Returns all cumulative lab integration modules applicable to a given topic ID.
  */
 export function getIntegrationsForTopic(topicId: string): LabIntegrationModule[] {
-  return ENARSI_LAB_INTEGRATIONS.filter((mod) =>
+  return ALL_LAB_INTEGRATIONS.filter((mod) =>
     mod.applicableToTopicIds.includes(topicId)
   );
 }
 
 /**
- * Composes a cumulative, multi-protocol ENARSI lab specification for a primary
+ * Composes a cumulative, multi-protocol lab specification for a primary
  * topic by merging its core lab guide with any selected cross-topic integrations
  * (including their newly added network elements, links, and resolved configs).
  * All applicable integrations are unlocked immediately with no quiz/mastery gates.
@@ -228,7 +243,7 @@ export function buildCumulativeLab(
     )
   );
 
-  const plan = getLabTopologyPlan(primaryTopic.id);
+  const plan = resolveLabTopologyPlan(primaryTopic.id);
   const integrationSteps = buildIntegrationSteps(plan, activeIntegrations);
 
   const addedElements: BuiltLabSpec['addedElements'] = integrationSteps.map(
