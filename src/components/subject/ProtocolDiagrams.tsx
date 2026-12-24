@@ -21,6 +21,7 @@ import type {
   HeaderField,
   PacketHeaderDiagram,
 } from '@/types/curriculum';
+import { InteractiveSvgViewport } from '@/components/ui/InteractiveSvgViewport';
 import { cn } from '@/lib/utils';
 
 interface ToneStyles {
@@ -187,9 +188,9 @@ export function PacketHeaderDiagramCard({
       {/* RFC-Style Bit-Proportional Field Grid */}
       {diagram.fields.length > 0 && (
         <div className="mt-4">
-          <div className="mb-1.5 flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
-            <span>RFC Field Layout (Click a field to inspect)</span>
-            <span className="font-mono">0 ───────────────────────────▶ 31+ bits</span>
+          <div className="mb-1.5 flex items-center justify-between gap-2 text-[10px] font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+            <span>RFC Field Layout (Tap a field to inspect)</span>
+            <span className="hidden font-mono sm:inline">0 ───────────────────────────▶ 31+ bits</span>
           </div>
 
           <div className="flex flex-wrap gap-1.5 rounded-lg border border-zinc-200 bg-white p-2.5 dark:border-zinc-800 dark:bg-zinc-900/80">
@@ -511,6 +512,59 @@ export function EquipmentInteractionDiagramCard({
       )
     : [];
 
+  const inspectorStrip = (
+    <div className="rounded-lg border border-zinc-200 bg-white px-3.5 py-2.5 text-xs dark:border-zinc-800 dark:bg-zinc-900">
+      {activeLink ? (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="rounded bg-blue-500/15 px-2 py-0.5 font-mono text-[11px] font-semibold text-blue-700 dark:text-blue-300">
+              {activeLink.protocol}
+            </span>
+            <span className="font-semibold text-zinc-900 dark:text-zinc-100">
+              {nodeById.get(activeLink.fromId)?.label ?? activeLink.fromId}{' '}
+              {activeLink.bidirectional ? '⇄' : '→'}{' '}
+              {nodeById.get(activeLink.toId)?.label ?? activeLink.toId}
+            </span>
+          </div>
+          <span className="font-mono text-[11px] text-zinc-600 dark:text-zinc-300">
+            {activeLink.label}
+          </span>
+        </div>
+      ) : activeNode ? (
+        <div className="space-y-1.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-semibold text-zinc-900 dark:text-zinc-100">
+              {activeNode.label}
+            </span>
+            <span className="font-mono text-[11px] text-zinc-500 dark:text-zinc-400">
+              {activeNode.role}
+            </span>
+          </div>
+          {connectedLinksForNode.length > 0 && (
+            <div className="flex flex-wrap gap-1.5">
+              {connectedLinksForNode.map((l, i) => {
+                const peerId = l.fromId === activeNode.id ? l.toId : l.fromId;
+                const peerLabel = nodeById.get(peerId)?.label ?? peerId;
+                return (
+                  <span
+                    key={i}
+                    className="rounded border border-zinc-200 bg-zinc-50 px-2 py-0.5 font-mono text-[10px] text-zinc-700 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300"
+                  >
+                    {l.protocol} ↔ {peerLabel}: {l.label}
+                  </span>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      ) : (
+        <span className="text-zinc-500 dark:text-zinc-400">
+          Tap any equipment node or protocol link above to highlight connected exchanges and inspect full details.
+        </span>
+      )}
+    </div>
+  );
+
   return (
     <div className="rounded-xl border border-zinc-200 bg-zinc-50/70 p-4 dark:border-zinc-800 dark:bg-zinc-950/60 sm:p-5">
       {/* Header */}
@@ -541,361 +595,335 @@ export function EquipmentInteractionDiagramCard({
         )}
       </div>
 
-      {/* Responsive SVG Architecture Diagram */}
-      <div className="mt-4 overflow-hidden rounded-xl border border-zinc-200 bg-white bg-dot-grid p-2 dark:border-zinc-800 dark:bg-zinc-950">
-        <svg
-          viewBox={`0 0 ${SVG_W} ${SVG_H}`}
-          className="h-auto w-full select-none"
-          role="img"
-          aria-label={diagram.title}
+      {/* Interactive Zoomable & Pinchable SVG Architecture Diagram */}
+      <div className="mt-4">
+        <InteractiveSvgViewport
+          contentWidth={SVG_W}
+          contentHeight={SVG_H}
+          minZoom={0.75}
+          maxZoom={3.2}
+          resetKey={diagram.id}
+          title={diagram.title}
+          subtitle={diagram.caption}
+          className="bg-white dark:bg-zinc-950"
+          canvasHeightClassName="h-[240px] sm:h-[300px] lg:h-[330px]"
+          desktopHintActive="Scroll or pinch to zoom (Esc to release) · Drag to pan · Click any node or link"
+          desktopHintIdle="Click diagram to enable scroll zoom · Pinch to zoom · Click any node or link"
+          mobileHint="Pinch with 2 fingers to zoom · Tap nodes or expand"
+          fullscreenFooter={inspectorStrip}
         >
-          <defs>
-            <marker
-              id={`${diagram.id}-arrow-end`}
-              viewBox="0 0 10 10"
-              refX="8"
-              refY="5"
-              markerWidth="6"
-              markerHeight="6"
-              orient="auto"
+          {({ viewBox, wasDraggingRef }) => (
+            <svg
+              viewBox={viewBox}
+              preserveAspectRatio="xMidYMid meet"
+              className="h-full w-full select-none"
+              role="img"
+              aria-label={diagram.title}
             >
-              <path
-                d="M 0 1.5 L 8.5 5 L 0 8.5 z"
-                className="fill-zinc-400 dark:fill-zinc-500"
-              />
-            </marker>
-            <marker
-              id={`${diagram.id}-arrow-start`}
-              viewBox="0 0 10 10"
-              refX="2"
-              refY="5"
-              markerWidth="6"
-              markerHeight="6"
-              orient="auto"
-            >
-              <path
-                d="M 10 1.5 L 1.5 5 L 10 8.5 z"
-                className="fill-zinc-400 dark:fill-zinc-500"
-              />
-            </marker>
-            <marker
-              id={`${diagram.id}-arrow-end-active`}
-              viewBox="0 0 10 10"
-              refX="8"
-              refY="5"
-              markerWidth="6.5"
-              markerHeight="6.5"
-              orient="auto"
-            >
-              <path
-                d="M 0 1.5 L 8.5 5 L 0 8.5 z"
-                className="fill-blue-600 dark:fill-blue-400"
-              />
-            </marker>
-            <marker
-              id={`${diagram.id}-arrow-start-active`}
-              viewBox="0 0 10 10"
-              refX="2"
-              refY="5"
-              markerWidth="6.5"
-              markerHeight="6.5"
-              orient="auto"
-            >
-              <path
-                d="M 10 1.5 L 1.5 5 L 10 8.5 z"
-                className="fill-blue-600 dark:fill-blue-400"
-              />
-            </marker>
-          </defs>
-
-          {/* Protocol Flow Arrows */}
-          {diagram.links.map((link, idx) => {
-            const from = nodeById.get(link.fromId);
-            const to = nodeById.get(link.toId);
-            if (!from || !to) return null;
-
-            const dx = to.cx - from.cx;
-            const dy = to.cy - from.cy;
-            const dist = Math.hypot(dx, dy) || 1;
-            const nx = -dy / dist;
-            const ny = dx / dist;
-            const offset = linkOffsets[idx] ?? 0;
-
-            const startRawX = from.cx + nx * offset;
-            const startRawY = from.cy + ny * offset;
-            const endRawX = to.cx + nx * offset;
-            const endRawY = to.cy + ny * offset;
-
-            const startPt = clipToRectEdge(
-              from.cx,
-              from.cy,
-              endRawX,
-              endRawY,
-              BOX_W / 2 + 4,
-              BOX_H / 2 + 4
-            );
-            const endPt = clipToRectEdge(
-              to.cx,
-              to.cy,
-              startRawX,
-              startRawY,
-              BOX_W / 2 + 4,
-              BOX_H / 2 + 4
-            );
-
-            const midX = (startPt.x + endPt.x) / 2 + nx * (offset * 0.35);
-            const midY = (startPt.y + endPt.y) / 2 + ny * (offset * 0.35);
-
-            const highlighted = isLinkHighlighted(link, idx);
-            const dimmed = hasSelection && !highlighted;
-
-            const badgeText = truncateText(link.protocol, 18);
-            const badgeW = Math.max(52, badgeText.length * 6.2 + 14);
-
-            return (
-              <g
-                key={`${diagram.id}-link-${idx}`}
-                className={cn(
-                  'cursor-pointer transition-opacity duration-150',
-                  dimmed ? 'opacity-30' : 'opacity-100'
-                )}
-                onClick={() => {
-                  setSelectedNodeId(null);
-                  setSelectedLinkIdx((prev) => (prev === idx ? null : idx));
-                }}
-              >
-                {/* Invisible wide hit target */}
-                <line
-                  x1={startPt.x}
-                  y1={startPt.y}
-                  x2={endPt.x}
-                  y2={endPt.y}
-                  stroke="transparent"
-                  strokeWidth={16}
-                />
-                <line
-                  x1={startPt.x}
-                  y1={startPt.y}
-                  x2={endPt.x}
-                  y2={endPt.y}
-                  strokeWidth={highlighted ? 2.4 : 1.75}
-                  className={cn(
-                    highlighted
-                      ? 'stroke-blue-600 dark:stroke-blue-400'
-                      : 'stroke-zinc-400 dark:stroke-zinc-600'
-                  )}
-                  markerEnd={
-                    highlighted
-                      ? `url(#${diagram.id}-arrow-end-active)`
-                      : `url(#${diagram.id}-arrow-end)`
-                  }
-                  markerStart={
-                    link.bidirectional
-                      ? highlighted
-                        ? `url(#${diagram.id}-arrow-start-active)`
-                        : `url(#${diagram.id}-arrow-start)`
-                      : undefined
-                  }
-                />
-
-                {/* Protocol Pill */}
-                <g transform={`translate(${midX}, ${midY})`}>
-                  <rect
-                    x={-badgeW / 2}
-                    y={-10}
-                    width={badgeW}
-                    height={20}
-                    rx={6}
-                    className={cn(
-                      'stroke-[1.2]',
-                      highlighted
-                        ? 'fill-blue-600 stroke-blue-700 dark:fill-blue-500 dark:stroke-blue-300'
-                        : 'fill-white stroke-zinc-300 dark:fill-zinc-900 dark:stroke-zinc-700'
-                    )}
+              <defs>
+                <marker
+                  id={`${diagram.id}-arrow-end`}
+                  viewBox="0 0 10 10"
+                  refX="8"
+                  refY="5"
+                  markerWidth="6"
+                  markerHeight="6"
+                  orient="auto"
+                >
+                  <path
+                    d="M 0 1.5 L 8.5 5 L 0 8.5 z"
+                    className="fill-zinc-400 dark:fill-zinc-500"
                   />
-                  <text
-                    x={0}
-                    y={3.5}
-                    textAnchor="middle"
+                </marker>
+                <marker
+                  id={`${diagram.id}-arrow-start`}
+                  viewBox="0 0 10 10"
+                  refX="2"
+                  refY="5"
+                  markerWidth="6"
+                  markerHeight="6"
+                  orient="auto"
+                >
+                  <path
+                    d="M 10 1.5 L 1.5 5 L 10 8.5 z"
+                    className="fill-zinc-400 dark:fill-zinc-500"
+                  />
+                </marker>
+                <marker
+                  id={`${diagram.id}-arrow-end-active`}
+                  viewBox="0 0 10 10"
+                  refX="8"
+                  refY="5"
+                  markerWidth="6.5"
+                  markerHeight="6.5"
+                  orient="auto"
+                >
+                  <path
+                    d="M 0 1.5 L 8.5 5 L 0 8.5 z"
+                    className="fill-blue-600 dark:fill-blue-400"
+                  />
+                </marker>
+                <marker
+                  id={`${diagram.id}-arrow-start-active`}
+                  viewBox="0 0 10 10"
+                  refX="2"
+                  refY="5"
+                  markerWidth="6.5"
+                  markerHeight="6.5"
+                  orient="auto"
+                >
+                  <path
+                    d="M 10 1.5 L 1.5 5 L 10 8.5 z"
+                    className="fill-blue-600 dark:fill-blue-400"
+                  />
+                </marker>
+              </defs>
+
+              {/* Protocol Flow Arrows */}
+              {diagram.links.map((link, idx) => {
+                const from = nodeById.get(link.fromId);
+                const to = nodeById.get(link.toId);
+                if (!from || !to) return null;
+
+                const dx = to.cx - from.cx;
+                const dy = to.cy - from.cy;
+                const dist = Math.hypot(dx, dy) || 1;
+                const nx = -dy / dist;
+                const ny = dx / dist;
+                const offset = linkOffsets[idx] ?? 0;
+
+                const startRawX = from.cx + nx * offset;
+                const startRawY = from.cy + ny * offset;
+                const endRawX = to.cx + nx * offset;
+                const endRawY = to.cy + ny * offset;
+
+                const startPt = clipToRectEdge(
+                  from.cx,
+                  from.cy,
+                  endRawX,
+                  endRawY,
+                  BOX_W / 2 + 4,
+                  BOX_H / 2 + 4
+                );
+                const endPt = clipToRectEdge(
+                  to.cx,
+                  to.cy,
+                  startRawX,
+                  startRawY,
+                  BOX_W / 2 + 4,
+                  BOX_H / 2 + 4
+                );
+
+                const midX = (startPt.x + endPt.x) / 2 + nx * (offset * 0.35);
+                const midY = (startPt.y + endPt.y) / 2 + ny * (offset * 0.35);
+
+                const highlighted = isLinkHighlighted(link, idx);
+                const dimmed = hasSelection && !highlighted;
+
+                const badgeText = truncateText(link.protocol, 18);
+                const badgeW = Math.max(52, badgeText.length * 6.2 + 14);
+
+                return (
+                  <g
+                    key={`${diagram.id}-link-${idx}`}
+                    data-interactive-svg="true"
                     className={cn(
-                      'font-mono text-[9.5px] font-semibold',
-                      highlighted
-                        ? 'fill-white'
-                        : 'fill-zinc-700 dark:fill-zinc-200'
+                      'cursor-pointer transition-opacity duration-150',
+                      dimmed ? 'opacity-30' : 'opacity-100'
                     )}
+                    onClick={() => {
+                      if (wasDraggingRef.current) return;
+                      setSelectedNodeId(null);
+                      setSelectedLinkIdx((prev) => (prev === idx ? null : idx));
+                    }}
                   >
-                    {badgeText}
-                  </text>
-                </g>
-              </g>
-            );
-          })}
-
-          {/* Equipment Node Cards */}
-          {positionedNodes.map((node) => {
-            const tone = getToneStyles(node.tone);
-            const highlighted = isNodeHighlighted(node.id);
-            const isActiveSelf = activeNodeId === node.id;
-            const glyph = getDeviceGlyph(node);
-
-            const x0 = node.cx - BOX_W / 2;
-            const y0 = node.cy - BOX_H / 2;
-
-            return (
-              <g
-                key={node.id}
-                transform={`translate(${x0}, ${y0})`}
-                className={cn(
-                  'cursor-pointer transition-opacity duration-150',
-                  hasSelection && !highlighted ? 'opacity-35' : 'opacity-100'
-                )}
-                onClick={() => {
-                  setSelectedLinkIdx(null);
-                  setSelectedNodeId((prev) => (prev === node.id ? null : node.id));
-                }}
-              >
-                {/* Node Card Background */}
-                <rect
-                  width={BOX_W}
-                  height={BOX_H}
-                  rx={10}
-                  strokeWidth={isActiveSelf ? 2.2 : 1.4}
-                  className={cn(
-                    tone.svgFill,
-                    isActiveSelf
-                      ? 'stroke-blue-600 dark:stroke-blue-400'
-                      : tone.svgStroke
-                  )}
-                />
-                {/* Top Accent Bar */}
-                <rect
-                  x={1}
-                  y={1}
-                  width={BOX_W - 2}
-                  height={5}
-                  rx={4}
-                  className={tone.svgAccent}
-                />
-
-                {/* Equipment Icon Badge */}
-                <g transform="translate(8, 13)">
-                  <rect
-                    width={16}
-                    height={16}
-                    rx={4}
-                    className="fill-white/80 stroke-zinc-300/70 dark:fill-zinc-900/80 dark:stroke-zinc-700"
-                    strokeWidth={0.8}
-                  />
-                  {glyph === 'router' && (
-                    <Router
-                      x={2.5}
-                      y={2.5}
-                      width={11}
-                      height={11}
-                      className="text-zinc-700 dark:text-zinc-200"
+                    {/* Invisible wide hit target */}
+                    <line
+                      x1={startPt.x}
+                      y1={startPt.y}
+                      x2={endPt.x}
+                      y2={endPt.y}
+                      stroke="transparent"
+                      strokeWidth={18}
                     />
-                  )}
-                  {glyph === 'switch' && (
-                    <Cpu
-                      x={2.5}
-                      y={2.5}
-                      width={11}
-                      height={11}
-                      className="text-zinc-700 dark:text-zinc-200"
+                    <line
+                      x1={startPt.x}
+                      y1={startPt.y}
+                      x2={endPt.x}
+                      y2={endPt.y}
+                      strokeWidth={highlighted ? 2.4 : 1.75}
+                      className={cn(
+                        highlighted
+                          ? 'stroke-blue-600 dark:stroke-blue-400'
+                          : 'stroke-zinc-400 dark:stroke-zinc-600'
+                      )}
+                      markerEnd={
+                        highlighted
+                          ? `url(#${diagram.id}-arrow-end-active)`
+                          : `url(#${diagram.id}-arrow-end)`
+                      }
+                      markerStart={
+                        link.bidirectional
+                          ? highlighted
+                            ? `url(#${diagram.id}-arrow-start-active)`
+                            : `url(#${diagram.id}-arrow-start)`
+                          : undefined
+                      }
                     />
-                  )}
-                  {glyph === 'firewall' && (
-                    <Shield
-                      x={2.5}
-                      y={2.5}
-                      width={11}
-                      height={11}
-                      className="text-zinc-700 dark:text-zinc-200"
-                    />
-                  )}
-                  {glyph === 'server' && (
-                    <Server
-                      x={2.5}
-                      y={2.5}
-                      width={11}
-                      height={11}
-                      className="text-zinc-700 dark:text-zinc-200"
-                    />
-                  )}
-                </g>
 
-                {/* Label & Role */}
-                <text
-                  x={29}
-                  y={24}
-                  className="fill-zinc-900 text-[11px] font-bold dark:fill-zinc-100"
-                >
-                  {truncateText(node.label, 16)}
-                </text>
-                <text
-                  x={10}
-                  y={42}
-                  className="fill-zinc-600 font-mono text-[8.8px] dark:fill-zinc-300"
-                >
-                  {truncateText(node.role, 22)}
-                </text>
-              </g>
-            );
-          })}
-        </svg>
+                    {/* Protocol Pill */}
+                    <g transform={`translate(${midX}, ${midY})`}>
+                      <rect
+                        x={-badgeW / 2}
+                        y={-10}
+                        width={badgeW}
+                        height={20}
+                        rx={6}
+                        className={cn(
+                          'stroke-[1.2]',
+                          highlighted
+                            ? 'fill-blue-600 stroke-blue-700 dark:fill-blue-500 dark:stroke-blue-300'
+                            : 'fill-white stroke-zinc-300 dark:fill-zinc-900 dark:stroke-zinc-700'
+                        )}
+                      />
+                      <text
+                        x={0}
+                        y={3.5}
+                        textAnchor="middle"
+                        className={cn(
+                          'font-mono text-[9.5px] font-semibold',
+                          highlighted
+                            ? 'fill-white'
+                            : 'fill-zinc-700 dark:fill-zinc-200'
+                        )}
+                      >
+                        {badgeText}
+                      </text>
+                    </g>
+                  </g>
+                );
+              })}
+
+              {/* Equipment Node Cards */}
+              {positionedNodes.map((node) => {
+                const tone = getToneStyles(node.tone);
+                const highlighted = isNodeHighlighted(node.id);
+                const isActiveSelf = activeNodeId === node.id;
+                const glyph = getDeviceGlyph(node);
+
+                const x0 = node.cx - BOX_W / 2;
+                const y0 = node.cy - BOX_H / 2;
+
+                return (
+                  <g
+                    key={node.id}
+                    data-interactive-svg="true"
+                    transform={`translate(${x0}, ${y0})`}
+                    className={cn(
+                      'cursor-pointer transition-opacity duration-150',
+                      hasSelection && !highlighted ? 'opacity-35' : 'opacity-100'
+                    )}
+                    onClick={() => {
+                      if (wasDraggingRef.current) return;
+                      setSelectedLinkIdx(null);
+                      setSelectedNodeId((prev) => (prev === node.id ? null : node.id));
+                    }}
+                  >
+                    {/* Node Card Background */}
+                    <rect
+                      width={BOX_W}
+                      height={BOX_H}
+                      rx={10}
+                      strokeWidth={isActiveSelf ? 2.2 : 1.4}
+                      className={cn(
+                        tone.svgFill,
+                        isActiveSelf
+                          ? 'stroke-blue-600 dark:stroke-blue-400'
+                          : tone.svgStroke
+                      )}
+                    />
+                    {/* Top Accent Bar */}
+                    <rect
+                      x={1}
+                      y={1}
+                      width={BOX_W - 2}
+                      height={5}
+                      rx={4}
+                      className={tone.svgAccent}
+                    />
+
+                    {/* Equipment Icon Badge */}
+                    <g transform="translate(8, 13)">
+                      <rect
+                        width={16}
+                        height={16}
+                        rx={4}
+                        className="fill-white/80 stroke-zinc-300/70 dark:fill-zinc-900/80 dark:stroke-zinc-700"
+                        strokeWidth={0.8}
+                      />
+                      {glyph === 'router' && (
+                        <Router
+                          x={2.5}
+                          y={2.5}
+                          width={11}
+                          height={11}
+                          className="text-zinc-700 dark:text-zinc-200"
+                        />
+                      )}
+                      {glyph === 'switch' && (
+                        <Cpu
+                          x={2.5}
+                          y={2.5}
+                          width={11}
+                          height={11}
+                          className="text-zinc-700 dark:text-zinc-200"
+                        />
+                      )}
+                      {glyph === 'firewall' && (
+                        <Shield
+                          x={2.5}
+                          y={2.5}
+                          width={11}
+                          height={11}
+                          className="text-zinc-700 dark:text-zinc-200"
+                        />
+                      )}
+                      {glyph === 'server' && (
+                        <Server
+                          x={2.5}
+                          y={2.5}
+                          width={11}
+                          height={11}
+                          className="text-zinc-700 dark:text-zinc-200"
+                        />
+                      )}
+                    </g>
+
+                    {/* Label & Role */}
+                    <text
+                      x={29}
+                      y={24}
+                      className="fill-zinc-900 text-[11px] font-bold dark:fill-zinc-100"
+                    >
+                      {truncateText(node.label, 16)}
+                    </text>
+                    <text
+                      x={10}
+                      y={42}
+                      className="fill-zinc-600 font-mono text-[8.8px] dark:fill-zinc-300"
+                    >
+                      {truncateText(node.role, 22)}
+                    </text>
+                  </g>
+                );
+              })}
+            </svg>
+          )}
+        </InteractiveSvgViewport>
       </div>
 
       {/* Interactive Inspector Strip */}
-      <div className="mt-3 rounded-lg border border-zinc-200 bg-white px-3.5 py-2.5 text-xs dark:border-zinc-800 dark:bg-zinc-900">
-        {activeLink ? (
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="rounded bg-blue-500/15 px-2 py-0.5 font-mono text-[11px] font-semibold text-blue-700 dark:text-blue-300">
-                {activeLink.protocol}
-              </span>
-              <span className="font-semibold text-zinc-900 dark:text-zinc-100">
-                {nodeById.get(activeLink.fromId)?.label ?? activeLink.fromId}{' '}
-                {activeLink.bidirectional ? '⇄' : '→'}{' '}
-                {nodeById.get(activeLink.toId)?.label ?? activeLink.toId}
-              </span>
-            </div>
-            <span className="font-mono text-[11px] text-zinc-600 dark:text-zinc-300">
-              {activeLink.label}
-            </span>
-          </div>
-        ) : activeNode ? (
-          <div className="space-y-1.5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="font-semibold text-zinc-900 dark:text-zinc-100">
-                {activeNode.label}
-              </span>
-              <span className="font-mono text-[11px] text-zinc-500 dark:text-zinc-400">
-                {activeNode.role}
-              </span>
-            </div>
-            {connectedLinksForNode.length > 0 && (
-              <div className="flex flex-wrap gap-1.5">
-                {connectedLinksForNode.map((l, i) => {
-                  const peerId = l.fromId === activeNode.id ? l.toId : l.fromId;
-                  const peerLabel = nodeById.get(peerId)?.label ?? peerId;
-                  return (
-                    <span
-                      key={i}
-                      className="rounded border border-zinc-200 bg-zinc-50 px-2 py-0.5 font-mono text-[10px] text-zinc-700 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300"
-                    >
-                      {l.protocol} ↔ {peerLabel}: {l.label}
-                    </span>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        ) : (
-          <span className="text-zinc-500 dark:text-zinc-400">
-            Click any equipment node or protocol link above to highlight connected exchanges and inspect full details.
-          </span>
-        )}
-      </div>
+      <div className="mt-3">{inspectorStrip}</div>
     </div>
   );
 }

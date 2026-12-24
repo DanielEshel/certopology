@@ -18,11 +18,13 @@ import {
   ChevronRight,
   Cpu,
   Layers,
+  Maximize2,
   Pause,
   Play,
   Plug,
   RotateCcw,
   Server,
+  X,
 } from 'lucide-react';
 import type {
   EmulatorConnectionConfig,
@@ -76,6 +78,7 @@ export function LiveTopologyCanvas({
   const [isPlayingFlow, setIsPlayingFlow] = useState(false);
   const [isGns3ModalOpen, setIsGns3ModalOpen] = useState(false);
   const [isZoomActive, setIsZoomActive] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
   const canvasContainerRef = useRef<HTMLDivElement | null>(null);
 
   // Sync when caller switches topology preset
@@ -87,11 +90,30 @@ export function LiveTopologyCanvas({
     setIsPlayingFlow(false);
     setProtocolFilter('All');
     setIsZoomActive(false);
+    setIsFullscreen(false);
   }, [initialTopology]);
+
+  // Lock body scroll in fullscreen mode and close on Escape
+  useEffect(() => {
+    if (!isFullscreen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsFullscreen(false);
+      }
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isFullscreen]);
 
   // Release scroll-zoom when clicking outside the topology or pressing Escape
   useEffect(() => {
-    if (!isZoomActive) return;
+    if (!isZoomActive || isFullscreen) return;
 
     const handleOutsidePointerDown = (e: PointerEvent) => {
       if (
@@ -114,7 +136,7 @@ export function LiveTopologyCanvas({
       document.removeEventListener('pointerdown', handleOutsidePointerDown);
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, [isZoomActive]);
+  }, [isZoomActive, isFullscreen]);
 
   const activeFlow = useMemo(
     () =>
@@ -432,13 +454,55 @@ export function LiveTopologyCanvas({
           ref={canvasContainerRef}
           onPointerDown={() => setIsZoomActive(true)}
           className={cn(
-            'relative min-w-0 flex-1 overflow-hidden rounded-xl border bg-zinc-50 shadow-sm transition-[border-color,box-shadow] dark:bg-zinc-950',
-            isZoomActive
-              ? 'border-blue-400/80 ring-2 ring-blue-500/25 dark:border-blue-500/70 dark:ring-blue-400/25'
-              : 'border-zinc-200 dark:border-zinc-800'
+            'relative min-w-0 overflow-hidden bg-zinc-50 transition-[border-color,box-shadow] dark:bg-zinc-950',
+            isFullscreen
+              ? 'fixed inset-0 z-50 flex h-[100dvh] w-screen flex-col rounded-none border-0'
+              : cn(
+                  'flex-1 rounded-xl border shadow-sm',
+                  isZoomActive
+                    ? 'border-blue-400/80 ring-2 ring-blue-500/25 dark:border-blue-500/70 dark:ring-blue-400/25'
+                    : 'border-zinc-200 dark:border-zinc-800'
+                )
           )}
         >
-          <div className="h-[600px] w-full">
+          {isFullscreen && (
+            <div className="flex shrink-0 items-center justify-between gap-3 border-b border-zinc-200 bg-white/95 px-3 py-2.5 backdrop-blur-md dark:border-zinc-800 dark:bg-zinc-950/95 sm:px-5">
+              <span className="truncate text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                {title || activeTopology.name}
+              </span>
+              <button
+                type="button"
+                onClick={() => setIsFullscreen(false)}
+                aria-label="Exit fullscreen topology"
+                className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-zinc-200 bg-zinc-50 px-3 text-xs font-semibold text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
+              >
+                <X className="h-4 w-4" />
+                <span>Done</span>
+              </button>
+            </div>
+          )}
+
+          {/* Fullscreen Toggle Button */}
+          {!isFullscreen && (
+            <button
+              type="button"
+              onClick={() => setIsFullscreen(true)}
+              aria-label="Expand topology to fullscreen"
+              title="Expand topology to fullscreen"
+              className="absolute right-3 top-3 z-20 inline-flex h-8 w-8 items-center justify-center rounded-lg border border-zinc-200/90 bg-white/95 text-zinc-700 shadow-sm backdrop-blur-sm transition-colors hover:bg-zinc-100 dark:border-zinc-700/90 dark:bg-zinc-900/95 dark:text-zinc-200 dark:hover:bg-zinc-800"
+            >
+              <Maximize2 className="h-4 w-4" />
+            </button>
+          )}
+
+          <div
+            className={cn(
+              'w-full',
+              isFullscreen
+                ? 'min-h-0 flex-1'
+                : 'h-[380px] sm:h-[500px] lg:h-[600px]'
+            )}
+          >
             <ReactFlow
               nodes={flowNodes}
               edges={flowEdges}
@@ -446,11 +510,12 @@ export function LiveTopologyCanvas({
               onNodeClick={handleNodeClick}
               fitView
               fitViewOptions={{ padding: 0.22 }}
-              minZoom={0.4}
-              maxZoom={1.7}
-              zoomOnScroll={isZoomActive}
-              zoomOnPinch={isZoomActive}
-              preventScrolling={isZoomActive}
+              minZoom={0.35}
+              maxZoom={2.0}
+              zoomOnScroll={isZoomActive || isFullscreen}
+              zoomOnPinch={true}
+              panOnDrag={true}
+              preventScrolling={isZoomActive || isFullscreen}
               proOptions={{ hideAttribution: true }}
             >
               <Background
@@ -463,8 +528,8 @@ export function LiveTopologyCanvas({
               <Controls className="!border-zinc-200 !bg-white/90 !shadow-sm dark:!border-zinc-700 dark:!bg-zinc-900/90" />
               <MiniMap
                 pannable
-                zoomable={isZoomActive}
-                className="!border !border-zinc-200 !bg-white/90 dark:!border-zinc-700 dark:!bg-zinc-900/90"
+                zoomable={isZoomActive || isFullscreen}
+                className="hidden !border !border-zinc-200 !bg-white/90 sm:block dark:!border-zinc-700 dark:!bg-zinc-900/90"
                 nodeColor={(n) =>
                   n.id === selectedNodeId ? '#2563EB' : '#64748B'
                 }
@@ -473,12 +538,17 @@ export function LiveTopologyCanvas({
           </div>
 
           {/* Overlay hint */}
-          <div className="pointer-events-none absolute bottom-4 left-14 rounded-lg border border-zinc-200 bg-white/90 px-3 py-1.5 text-xs text-zinc-600 shadow-sm backdrop-blur-sm dark:border-zinc-700 dark:bg-zinc-900/90 dark:text-zinc-300">
-            {isZoomActive
-              ? 'Scroll zoom active (click outside or Esc to release)'
-              : !selectedNode
-                ? 'Click topology to enable scroll zoom · Click any node to open the IOS-XE CLI & RIB Inspector'
-                : 'Click topology to enable scroll zoom'}
+          <div className="pointer-events-none absolute bottom-3 left-14 z-10 max-w-[calc(100%-4.5rem)] truncate rounded-lg border border-zinc-200 bg-white/90 px-2.5 py-1 text-[11px] text-zinc-600 shadow-sm backdrop-blur-sm dark:border-zinc-700 dark:bg-zinc-900/90 dark:text-zinc-300 sm:bottom-4 sm:px-3 sm:py-1.5 sm:text-xs">
+            <span className="sm:hidden">
+              Pinch with 2 fingers to zoom · Tap any node to inspect
+            </span>
+            <span className="hidden sm:inline">
+              {isZoomActive || isFullscreen
+                ? 'Scroll & pinch zoom active (click outside or Esc to release)'
+                : !selectedNode
+                  ? 'Click topology to enable scroll zoom · Pinch to zoom · Click any node to inspect'
+                  : 'Click topology to enable scroll zoom · Pinch to zoom'}
+            </span>
           </div>
         </div>
 

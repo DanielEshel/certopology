@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   CheckCircle2,
@@ -16,17 +16,14 @@ import {
   Layers,
   ListChecks,
   Lock,
-  Maximize2,
   Monitor,
-  Move,
   Network,
   RotateCcw,
   Server,
   Sparkles,
   Terminal,
-  ZoomIn,
-  ZoomOut,
 } from 'lucide-react';
+import { InteractiveSvgViewport } from '@/components/ui/InteractiveSvgViewport';
 import { cn } from '@/lib/utils';
 import type {
   LabBaseDevice,
@@ -389,171 +386,7 @@ function TopologySvgCanvas({
   copiedValue,
   instanceKey,
 }: TopologySvgCanvasProps) {
-  const containerRef = useRef<HTMLDivElement | null>(null);
   const [hoveredLinkId, setHoveredLinkId] = useState<string | null>(null);
-  const [zoom, setZoom] = useState<number>(1);
-  const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
-  const [isPanning, setIsPanning] = useState(false);
-  const [isZoomActive, setIsZoomActive] = useState(false);
-
-  const panStartRef = useRef<{
-    clientX: number;
-    clientY: number;
-    panX: number;
-    panY: number;
-    moved: boolean;
-  } | null>(null);
-
-  const clampPan = useCallback(
-    (nextX: number, nextY: number, z: number) => {
-      const vbW = canvasW / z;
-      const vbH = canvasH / z;
-      const minX = -vbW * 0.25;
-      const maxX = canvasW - vbW * 0.75;
-      const minY = -vbH * 0.25;
-      const maxY = canvasH - vbH * 0.75;
-      return {
-        x: clamp(nextX, minX, maxX),
-        y: clamp(nextY, minY, maxY),
-      };
-    },
-    [canvasW, canvasH]
-  );
-
-  const applyZoom = useCallback(
-    (nextZoomRaw: number, focalFractionX = 0.5, focalFractionY = 0.5) => {
-      const nextZoom = clamp(Number(nextZoomRaw.toFixed(2)), MIN_ZOOM, MAX_ZOOM);
-      setZoom((prevZoom) => {
-        const prevW = canvasW / prevZoom;
-        const prevH = canvasH / prevZoom;
-        const nextW = canvasW / nextZoom;
-        const nextH = canvasH / nextZoom;
-        setPan((prevPan) => {
-          const focalX = prevPan.x + prevW * focalFractionX;
-          const focalY = prevPan.y + prevH * focalFractionY;
-          return clampPan(
-            focalX - nextW * focalFractionX,
-            focalY - nextH * focalFractionY,
-            nextZoom
-          );
-        });
-        return nextZoom;
-      });
-    },
-    [clampPan, canvasW, canvasH]
-  );
-
-  const resetView = useCallback(() => {
-    setZoom(1);
-    setPan({ x: 0, y: 0 });
-  }, []);
-
-  // Reset zoom/pan when switching topics
-  useEffect(() => {
-    resetView();
-    setIsZoomActive(false);
-  }, [plan.topicId, resetView]);
-
-  // Keep pan centered when canvas dimensions expand/contract dynamically
-  useEffect(() => {
-    if (zoom === 1) {
-      setPan({ x: 0, y: 0 });
-    } else {
-      setPan((prev) => clampPan(prev.x, prev.y, zoom));
-    }
-  }, [canvasW, canvasH, zoom, clampPan]);
-
-  // Release scroll-zoom when clicking outside the topology or pressing Escape
-  useEffect(() => {
-    if (!isZoomActive) return;
-
-    const handleOutsidePointerDown = (e: PointerEvent) => {
-      if (
-        containerRef.current &&
-        !containerRef.current.contains(e.target as Node)
-      ) {
-        setIsZoomActive(false);
-      }
-    };
-
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setIsZoomActive(false);
-      }
-    };
-
-    document.addEventListener('pointerdown', handleOutsidePointerDown);
-    document.addEventListener('keydown', handleKeyDown);
-    return () => {
-      document.removeEventListener('pointerdown', handleOutsidePointerDown);
-      document.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [isZoomActive]);
-
-  // Non-passive wheel listener so scrolling zooms smoothly only when the topology is pressed/active
-  useEffect(() => {
-    const el = containerRef.current;
-    if (!el || !isZoomActive) return;
-
-    const handleWheel = (e: WheelEvent) => {
-      e.preventDefault();
-      const rect = el.getBoundingClientRect();
-      const fx = rect.width > 0 ? clamp((e.clientX - rect.left) / rect.width, 0, 1) : 0.5;
-      const fy = rect.height > 0 ? clamp((e.clientY - rect.top) / rect.height, 0, 1) : 0.5;
-      const deltaFactor = e.deltaY < 0 ? 1.14 : 0.88;
-      applyZoom(zoom * deltaFactor, fx, fy);
-    };
-
-    el.addEventListener('wheel', handleWheel, { passive: false });
-    return () => el.removeEventListener('wheel', handleWheel);
-  }, [applyZoom, zoom, isZoomActive]);
-
-  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (e.button !== 0) return;
-    setIsZoomActive(true);
-    // Don't start panning from zoom control buttons
-    if ((e.target as HTMLElement).closest('button')) return;
-    panStartRef.current = {
-      clientX: e.clientX,
-      clientY: e.clientY,
-      panX: pan.x,
-      panY: pan.y,
-      moved: false,
-    };
-    setIsPanning(true);
-  };
-
-  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    const state = panStartRef.current;
-    if (!state || !containerRef.current) return;
-    const dxPx = e.clientX - state.clientX;
-    const dyPx = e.clientY - state.clientY;
-    if (Math.hypot(dxPx, dyPx) > 4) {
-      state.moved = true;
-    }
-    const rect = containerRef.current.getBoundingClientRect();
-    const vbW = canvasW / zoom;
-    const vbH = canvasH / zoom;
-    const dxSvg = rect.width > 0 ? (dxPx * vbW) / rect.width : 0;
-    const dySvg = rect.height > 0 ? (dyPx * vbH) / rect.height : 0;
-    setPan(clampPan(state.panX - dxSvg, state.panY - dySvg, zoom));
-  };
-
-  const handlePointerUp = () => {
-    setIsPanning(false);
-    // Keep moved flag slightly for click handlers, then clear
-    window.setTimeout(() => {
-      if (panStartRef.current) {
-        panStartRef.current = null;
-      }
-    }, 20);
-  };
-
-  // Zooming in (>1x) inverse-damps pills for breathing room; zooming out (<1x)
-  // shrinks IP & interface pills slightly so addresses don't crowd the topology.
-  const labelScale = zoom > 1 ? 1 / Math.pow(zoom, 0.45) : 1;
-  const ipLabelScale =
-    zoom < 1 ? clamp(Math.pow(zoom, 0.85), 0.68, 1) : labelScale;
 
   // Layout geometry is solved once at canonical 100% scale so zooming never causes pills to jump
   const layoutGeometry = useMemo(
@@ -570,92 +403,48 @@ function TopologySvgCanvas({
     [stepDevices, cumulative, visibleLinks, canvasW, canvasH]
   );
 
-  const vbW = canvasW / zoom;
-  const vbH = canvasH / zoom;
-  const viewBoxStr = `${pan.x.toFixed(1)} ${pan.y.toFixed(1)} ${vbW.toFixed(1)} ${vbH.toFixed(1)}`;
+  const copiedToast =
+    copiedKey?.startsWith('svg-') && copiedValue ? (
+      <div
+        role="status"
+        aria-live="polite"
+        className="pointer-events-none absolute left-2.5 top-2.5 z-20 inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-50/95 px-2.5 py-1 font-mono text-[11px] font-semibold text-emerald-700 shadow-sm backdrop-blur-sm dark:border-emerald-600/50 dark:bg-emerald-950/95 dark:text-emerald-300 sm:left-3 sm:top-3"
+      >
+        <Check className="h-3.5 w-3.5" />
+        <span>Copied {copiedValue}</span>
+      </div>
+    ) : null;
 
   return (
-    <div
-      ref={containerRef}
-      onPointerDown={handlePointerDown}
-      onPointerMove={handlePointerMove}
-      onPointerUp={handlePointerUp}
-      onPointerLeave={handlePointerUp}
-      className={cn(
-        'relative overflow-hidden rounded-xl border bg-zinc-50/95 bg-dot-grid transition-[border-color,box-shadow] dark:bg-zinc-950/95',
-        isZoomActive
-          ? 'border-blue-400/80 ring-2 ring-blue-500/25 dark:border-blue-500/70 dark:ring-blue-400/25'
-          : 'border-zinc-200 dark:border-zinc-800',
-        isPanning ? 'cursor-grabbing' : 'cursor-grab'
-      )}
-      style={{ touchAction: isZoomActive ? 'none' : 'pan-y' }}
+    <InteractiveSvgViewport
+      contentWidth={canvasW}
+      contentHeight={canvasH}
+      minZoom={MIN_ZOOM}
+      maxZoom={MAX_ZOOM}
+      resetKey={plan.topicId}
+      title={plan.title}
+      subtitle={`Step ${cumulative.stepNumber} · ${stepDevices.length} devices · ${visibleLinks.length} links`}
+      canvasHeightClassName="h-[340px] sm:h-[460px] lg:h-[520px]"
+      desktopHintActive="Scroll or pinch to zoom (Esc to release) · Drag to pan · Click a router to inspect"
+      desktopHintIdle="Click topology to enable scroll zoom · Pinch to zoom · Drag to pan · Click a router to inspect"
+      mobileHint="Pinch with 2 fingers to zoom · Tap a router · Tap expand for full screen"
+      overlayTopLeft={copiedToast}
     >
-      {/* Floating Pan / Zoom Controls */}
-      <div className="absolute right-3 top-3 z-20 flex items-center gap-1 rounded-lg border border-zinc-200/90 bg-white/95 p-1 shadow-sm backdrop-blur-sm dark:border-zinc-700/90 dark:bg-zinc-900/95">
-        <button
-          type="button"
-          onClick={() => applyZoom(zoom / 1.2)}
-          disabled={zoom <= MIN_ZOOM}
-          aria-label="Zoom out"
-          title="Zoom out"
-          className="inline-flex h-7 w-7 items-center justify-center rounded-md text-zinc-700 transition-colors hover:bg-zinc-100 disabled:opacity-40 dark:text-zinc-200 dark:hover:bg-zinc-800"
-        >
-          <ZoomOut className="h-3.5 w-3.5" />
-        </button>
-        <span className="min-w-[44px] text-center font-mono text-[11px] font-semibold text-zinc-700 dark:text-zinc-200">
-          {Math.round(zoom * 100)}%
-        </span>
-        <button
-          type="button"
-          onClick={() => applyZoom(zoom * 1.2)}
-          disabled={zoom >= MAX_ZOOM}
-          aria-label="Zoom in"
-          title="Zoom in"
-          className="inline-flex h-7 w-7 items-center justify-center rounded-md text-zinc-700 transition-colors hover:bg-zinc-100 disabled:opacity-40 dark:text-zinc-200 dark:hover:bg-zinc-800"
-        >
-          <ZoomIn className="h-3.5 w-3.5" />
-        </button>
-        <span className="mx-0.5 h-4 w-px bg-zinc-200 dark:bg-zinc-700" />
-        <button
-          type="button"
-          onClick={resetView}
-          aria-label="Reset topology view"
-          title="Reset zoom and center view"
-          className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-semibold text-zinc-700 transition-colors hover:bg-zinc-100 dark:text-zinc-200 dark:hover:bg-zinc-800"
-        >
-          <Maximize2 className="h-3 w-3" />
-          <span>Reset</span>
-        </button>
-      </div>
+      {({ zoom, viewBox, wasDraggingRef }) => {
+        // Zooming in (>1x) inverse-damps pills for breathing room; zooming out (<1x)
+        // shrinks IP & interface pills slightly so addresses don't crowd the topology.
+        const labelScale = zoom > 1 ? 1 / Math.pow(zoom, 0.45) : 1;
+        const ipLabelScale =
+          zoom < 1 ? clamp(Math.pow(zoom, 0.85), 0.68, 1) : labelScale;
 
-      {/* Copied IP Toast */}
-      {copiedKey?.startsWith('svg-') && copiedValue && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="pointer-events-none absolute left-3 top-3 z-20 inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-50/95 px-2.5 py-1 font-mono text-[11px] font-semibold text-emerald-700 shadow-sm backdrop-blur-sm dark:border-emerald-600/50 dark:bg-emerald-950/95 dark:text-emerald-300"
-        >
-          <Check className="h-3.5 w-3.5" />
-          <span>Copied {copiedValue}</span>
-        </div>
-      )}
-
-      {/* Pan/Zoom Hint Pill */}
-      <div className="pointer-events-none absolute bottom-3 left-3 z-20 hidden items-center gap-1.5 rounded-md border border-zinc-200/80 bg-white/90 px-2.5 py-1 text-[10px] font-medium text-zinc-500 backdrop-blur-sm dark:border-zinc-800 dark:bg-zinc-900/90 dark:text-zinc-400 sm:inline-flex">
-        <Move className="h-3 w-3" />
-        <span>
-          {isZoomActive
-            ? 'Scroll zoom active (click outside or Esc to release) · Drag to pan · Click a router to inspect'
-            : 'Click topology to enable scroll zoom · Drag to pan · + / − to zoom · Click a router to inspect'}
-        </span>
-      </div>
-
-      <svg
-        viewBox={viewBoxStr}
-        role="img"
-        aria-label={`${plan.title} topology diagram`}
-        className="h-[460px] w-full select-none sm:h-[520px]"
-      >
+        return (
+          <svg
+            viewBox={viewBox}
+            preserveAspectRatio="xMidYMid meet"
+            role="img"
+            aria-label={`${plan.title} topology diagram`}
+            className="h-full w-full select-none"
+          >
         <defs>
           {ALL_ZONE_COLORS.map((color) => {
             const style = COLOR_STYLES[color];
@@ -921,7 +710,7 @@ function TopologySvgCanvas({
               <g
                 key={device.id}
                 onClick={() => {
-                  if (panStartRef.current?.moved) return;
+                  if (wasDraggingRef.current) return;
                   onSelectDevice(device.id);
                 }}
                 className="cursor-pointer"
@@ -1045,7 +834,7 @@ function TopologySvgCanvas({
                 {device.loopbackIp ? (
                   <g
                     onClick={(e) => {
-                      if (panStartRef.current?.moved) return;
+                      if (wasDraggingRef.current) return;
                       e.stopPropagation();
                       onCopyIp(`svg-lo-${device.id}`, device.loopbackIp!);
                     }}
@@ -1286,7 +1075,7 @@ function TopologySvgCanvas({
                     transform={`translate(${subnetPos.cx.toFixed(1)}, ${subnetPos.cy.toFixed(1)}) scale(${ipLabelScale.toFixed(3)}) translate(${(-subnetPos.cx).toFixed(1)}, ${(-subnetPos.cy).toFixed(1)})`}
                     pointerEvents="auto"
                     onClick={(e) => {
-                      if (panStartRef.current?.moved) return;
+                      if (wasDraggingRef.current) return;
                       e.stopPropagation();
                       onCopyIp(`svg-subnet-${link.id}`, link.subnet);
                     }}
@@ -1602,9 +1391,11 @@ function TopologySvgCanvas({
               );
             }
           )}
-        </g>
-      </svg>
-    </div>
+            </g>
+          </svg>
+        );
+      }}
+    </InteractiveSvgViewport>
   );
 }
 
@@ -1994,7 +1785,7 @@ export function LabTopologyPlanner({
           </span>
         </div>
 
-        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
           <button
             type="button"
             onClick={() => goToStep(0)}

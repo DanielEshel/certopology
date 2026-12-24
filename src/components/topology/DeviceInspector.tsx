@@ -314,7 +314,7 @@ export function DeviceInspector({
     node.interfaces.length > 0 ? node.interfaces : parsedConfig.interfaces;
 
   return (
-    <aside className="flex h-[600px] w-full flex-col overflow-hidden rounded-xl border border-zinc-200 bg-white shadow-sm dark:border-zinc-800 dark:bg-zinc-900 lg:w-[440px] lg:shrink-0">
+    <aside className="flex h-[460px] w-full flex-col overflow-hidden rounded-xl border border-zinc-200 bg-white shadow-sm dark:border-zinc-800 dark:bg-zinc-900 sm:h-[540px] lg:h-[600px] lg:w-[440px] lg:shrink-0">
       {/* Device Inspector Header */}
       <div className="border-b border-zinc-200 px-4 py-3 dark:border-zinc-800">
         <div className="flex items-start justify-between gap-3">

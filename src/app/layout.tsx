@@ -1,4 +1,4 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import { Inter, JetBrains_Mono } from 'next/font/google';
 import { Navbar } from '@/components/layout/Navbar';
 import { ThemeProvider } from '@/components/layout/ThemeProvider';
@@ -16,6 +16,12 @@ const jetbrainsMono = JetBrains_Mono({
   variable: '--font-jetbrains-mono',
   display: 'swap',
 });
+
+export const viewport: Viewport = {
+  width: 'device-width',
+  initialScale: 1,
+  viewportFit: 'cover',
+};
 
 export const metadata: Metadata = {
   title: {
@@ -40,7 +46,7 @@ export default function RootLayout({
       <body className="min-h-screen bg-[#FAFAFA] font-sans text-[#09090B] antialiased selection:bg-blue-600/15 selection:text-blue-700 dark:bg-[#09090B] dark:text-[#FAFAFA] dark:selection:bg-blue-500/25 dark:selection:text-blue-300">
         <ThemeProvider>
           <StudyProvider>
-            <div className="flex min-h-screen flex-col">
+            <div className="flex min-h-screen flex-col overflow-x-clip">
               <Navbar />
               <main className="flex-1">{children}</main>
             </div>

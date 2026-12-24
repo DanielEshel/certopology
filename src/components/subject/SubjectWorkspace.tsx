@@ -195,8 +195,8 @@ export function SubjectWorkspace({
 
   return (
     <div className="min-h-screen">
-      {/* Sticky Subject Header */}
-      <header className="sticky top-0 z-30 border-b border-zinc-200 bg-white/95 backdrop-blur-md dark:border-zinc-800 dark:bg-zinc-950/90">
+      {/* Subject Header (static on mobile so it never swallows the viewport; sticky below Navbar on desktop) */}
+      <header className="border-b border-zinc-200 bg-white/95 backdrop-blur-md dark:border-zinc-800 dark:bg-zinc-950/90 lg:sticky lg:top-14 lg:z-30">
         <div className="mx-auto max-w-7xl px-4 py-3.5 sm:px-6 lg:px-8">
           {/* Breadcrumb + Prev/Next Row */}
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -330,7 +330,7 @@ export function SubjectWorkspace({
             </div>
 
             <div
-              className="inline-flex rounded-lg border border-zinc-200 bg-zinc-100 p-1 dark:border-zinc-800 dark:bg-zinc-900"
+              className="grid w-full grid-cols-3 rounded-lg border border-zinc-200 bg-zinc-100 p-1 dark:border-zinc-800 dark:bg-zinc-900 sm:inline-flex sm:w-auto"
               role="tablist"
               aria-label="Subject workspace views"
             >
@@ -340,14 +340,14 @@ export function SubjectWorkspace({
                 aria-selected={activeTab === 'deep-dive'}
                 onClick={() => handleTabChange('deep-dive')}
                 className={cn(
-                  'inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors',
+                  'inline-flex items-center justify-center gap-1.5 rounded-md px-2 py-2 text-xs font-semibold transition-colors sm:px-3 sm:py-1.5',
                   activeTab === 'deep-dive'
                     ? 'bg-white text-zinc-900 shadow-sm dark:bg-zinc-800 dark:text-zinc-100'
                     : 'text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100'
                 )}
               >
-                <BookOpen className="h-3.5 w-3.5" />
-                <span>Deep Dive</span>
+                <BookOpen className="h-3.5 w-3.5 shrink-0" />
+                <span className="truncate">Deep Dive</span>
               </button>
 
               <button
@@ -356,14 +356,15 @@ export function SubjectWorkspace({
                 aria-selected={activeTab === 'quiz'}
                 onClick={() => handleTabChange('quiz')}
                 className={cn(
-                  'inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors',
+                  'inline-flex items-center justify-center gap-1.5 rounded-md px-2 py-2 text-xs font-semibold transition-colors sm:px-3 sm:py-1.5',
                   activeTab === 'quiz'
                     ? 'bg-white text-zinc-900 shadow-sm dark:bg-zinc-800 dark:text-zinc-100'
                     : 'text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100'
                 )}
               >
-                <BookOpenCheck className="h-3.5 w-3.5" />
-                <span>Scoped Quiz</span>
+                <BookOpenCheck className="h-3.5 w-3.5 shrink-0" />
+                <span className="truncate">Quiz</span>
+                <span className="hidden sm:inline">Pool</span>
               </button>
 
               <button
@@ -372,14 +373,14 @@ export function SubjectWorkspace({
                 aria-selected={activeTab === 'lab'}
                 onClick={() => handleTabChange('lab')}
                 className={cn(
-                  'inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors',
+                  'inline-flex items-center justify-center gap-1.5 rounded-md px-2 py-2 text-xs font-semibold transition-colors sm:px-3 sm:py-1.5',
                   activeTab === 'lab'
                     ? 'bg-white text-zinc-900 shadow-sm dark:bg-zinc-800 dark:text-zinc-100'
                     : 'text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100'
                 )}
               >
-                <FlaskConical className="h-3.5 w-3.5" />
-                <span>Lab Builder</span>
+                <FlaskConical className="h-3.5 w-3.5 shrink-0" />
+                <span className="truncate">Lab</span>
                 {activeIntegrationsCount > 0 && (
                   <span className="rounded-full bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
                     +{activeIntegrationsCount}

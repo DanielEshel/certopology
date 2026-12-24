@@ -351,7 +351,7 @@ export function CommandSearch({ open, onClose }: CommandSearchProps) {
           </kbd>
         </div>
 
-        <div className="max-h-[420px] overflow-y-auto p-2">
+        <div className="max-h-[60dvh] overflow-y-auto p-2 sm:max-h-[420px]">
           {results.length === 0 ? (
             <div className="px-4 py-10 text-center">
               <p className="text-sm font-medium text-zinc-900 dark:text-zinc-100">

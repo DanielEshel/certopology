@@ -8,6 +8,7 @@ import {
   ArrowRight,
   BookOpen,
   CheckCircle2,
+  ChevronDown,
   Compass,
   ExternalLink,
   FileText,
@@ -186,7 +187,7 @@ function RichText({ text }: { text: string }) {
           return (
             <code
               key={idx}
-              className="rounded bg-zinc-100 px-1 py-0.5 font-mono text-[13px] text-zinc-800 dark:bg-zinc-800 dark:text-zinc-200"
+              className="break-words rounded bg-zinc-100 px-1 py-0.5 font-mono text-[13px] text-zinc-800 dark:bg-zinc-800 dark:text-zinc-200"
             >
               {part.slice(1, -1)}
             </code>
@@ -323,6 +324,7 @@ export function DeepDiveView({
 
   const [noteDraft, setNoteDraft] = useState('');
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved'>('idle');
+  const [mobileTocOpen, setMobileTocOpen] = useState(false);
   const saveTimerRef = useRef<number | null>(null);
   const initializedTopicRef = useRef<string | null>(null);
 
@@ -401,6 +403,79 @@ export function DeepDiveView({
             {topic.summary}
           </p>
         </section>
+
+        {/* Mobile Quick Jump Accordion (visible below lg where right sidebar moves to bottom) */}
+        <div className="rounded-xl border border-zinc-200 bg-white shadow-sm dark:border-zinc-800 dark:bg-zinc-900/70 lg:hidden">
+          <button
+            type="button"
+            onClick={() => setMobileTocOpen((prev) => !prev)}
+            aria-expanded={mobileTocOpen}
+            className="flex w-full items-center justify-between gap-2 px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-zinc-600 dark:text-zinc-300"
+          >
+            <span className="inline-flex items-center gap-2">
+              <Compass className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
+              <span>Jump to Part ({topic.sections.length} Parts)</span>
+            </span>
+            <ChevronDown
+              className={cn(
+                'h-4 w-4 text-zinc-400 transition-transform',
+                mobileTocOpen && 'rotate-180'
+              )}
+            />
+          </button>
+          {mobileTocOpen && (
+            <nav
+              aria-label="Mobile section navigation"
+              className="space-y-1 border-t border-zinc-100 px-3 py-2.5 dark:border-zinc-800"
+            >
+              {topic.sections.map((section, idx) => {
+                const progress = hydrated ? getSectionStatus(section.id) : null;
+                const masteryMeta = getSectionMasteryBadge(
+                  progress?.status,
+                  progress?.bestScorePercent
+                );
+                return (
+                  <a
+                    key={`mobile-jump-${section.id}`}
+                    href={`#${section.id}`}
+                    onClick={() => setMobileTocOpen(false)}
+                    className="flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-zinc-700 transition-colors active:bg-zinc-100 dark:text-zinc-200 dark:active:bg-zinc-800"
+                  >
+                    <span className="flex items-center gap-2 truncate">
+                      <span
+                        className={cn(
+                          'font-mono text-xs font-bold leading-none',
+                          masteryMeta.dotClass
+                        )}
+                      >
+                        {masteryMeta.dot}
+                      </span>
+                      <span className="truncate">
+                        <span className="mr-1 font-mono text-[10px] text-zinc-400">
+                          0{idx + 1}
+                        </span>
+                        {section.heading}
+                      </span>
+                    </span>
+                    {progress && progress.attempts > 0 && (
+                      <span className="shrink-0 font-mono text-[10px] text-zinc-400">
+                        {progress.bestScorePercent}%
+                      </span>
+                    )}
+                  </a>
+                );
+              })}
+              <a
+                href="#cli-explorer"
+                onClick={() => setMobileTocOpen(false)}
+                className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-zinc-700 active:bg-zinc-100 dark:text-zinc-200 dark:active:bg-zinc-800"
+              >
+                <span className="font-mono text-[10px] text-zinc-400">CLI</span>
+                <span>CLI Command Explorer</span>
+              </a>
+            </nav>
+          )}
+        </div>
 
         {/* Deep Study Parts */}
         {topic.sections.map((section, idx) => {
