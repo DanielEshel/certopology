@@ -5,7 +5,6 @@ import Link from 'next/link';
 import {
   Activity,
   AlertCircle,
-  ArrowLeft,
   ArrowRight,
   Bookmark,
   BookOpen,
@@ -296,21 +295,6 @@ export function ExamBlueprintView({ cert, topics }: ExamBlueprintViewProps) {
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
-      {/* Breadcrumb */}
-      <div className="mb-6 flex items-center gap-2 text-xs text-zinc-500 dark:text-zinc-400">
-        <Link
-          href="/"
-          className="inline-flex items-center gap-1.5 font-medium transition-colors hover:text-zinc-950 dark:hover:text-zinc-100"
-        >
-          <ArrowLeft className="h-3.5 w-3.5" />
-          Certifications
-        </Link>
-        <span>/</span>
-        <span className="font-mono font-medium text-zinc-800 dark:text-zinc-200">
-          {cert.code}
-        </span>
-      </div>
-
       {/* Exam Command Center Header Card */}
       <section className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm dark:border-zinc-800 dark:bg-[#111113] sm:p-8">
         <div className="flex flex-col gap-6 lg:flex-row lg:items-start lg:justify-between">
