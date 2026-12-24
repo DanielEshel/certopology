@@ -190,14 +190,14 @@ export function Navbar() {
   return (
     <>
       <header className="sticky top-0 z-40 border-b border-zinc-200 bg-white/85 backdrop-blur-md dark:border-zinc-800 dark:bg-[#09090B]/85">
-        <div className="mx-auto flex min-h-14 max-w-7xl flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 py-2 sm:px-6 md:flex-nowrap md:py-0 lg:px-8">
-          {/* Left region */}
-          <div className="flex min-w-0 items-center gap-2.5 sm:gap-4">
+        <div className="mx-auto flex max-w-7xl flex-col md:h-14 md:flex-row md:items-center md:justify-between md:gap-3 md:px-6 lg:px-8">
+          {/* Row 1 on mobile / Left region on desktop */}
+          <div className="flex min-h-12 min-w-0 items-center justify-between gap-2.5 px-4 py-2 sm:gap-4 md:min-h-0 md:justify-start md:px-0 md:py-0">
             {isExamMode && activeCert ? (
-              <>
+              <div className="grid w-full min-w-0 grid-cols-[1fr_auto_1fr] items-center gap-2 md:flex md:w-auto md:gap-4">
                 <Link
                   href="/"
-                  className="inline-flex shrink-0 items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium text-zinc-600 transition-colors hover:bg-zinc-100 hover:text-zinc-950 dark:text-zinc-400 dark:hover:bg-zinc-800/70 dark:hover:text-zinc-50"
+                  className="inline-flex w-fit shrink-0 items-center gap-1.5 justify-self-start rounded-md px-2 py-1 text-xs font-medium text-zinc-600 transition-colors hover:bg-zinc-100 hover:text-zinc-950 dark:text-zinc-400 dark:hover:bg-zinc-800/70 dark:hover:text-zinc-50"
                 >
                   <ArrowLeft className="h-3.5 w-3.5" />
                   <span className="hidden sm:inline">All Certifications</span>
@@ -205,13 +205,13 @@ export function Navbar() {
                 </Link>
 
                 <span
-                  className="h-4 w-px shrink-0 bg-zinc-200 dark:bg-zinc-800"
+                  className="hidden h-4 w-px shrink-0 bg-zinc-200 dark:bg-zinc-800 md:block"
                   aria-hidden="true"
                 />
 
                 <Link
                   href={`/certs/${activeCert.id}`}
-                  className="inline-flex min-w-0 items-center gap-2 rounded-full border border-zinc-200 bg-zinc-50 px-2.5 py-1 text-xs font-semibold text-zinc-900 transition-colors hover:border-zinc-300 hover:bg-zinc-100 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:border-zinc-700 dark:hover:bg-zinc-800"
+                  className="inline-flex max-w-full min-w-0 items-center justify-self-center gap-2 rounded-full border border-zinc-200 bg-zinc-50 px-2.5 py-1 text-xs font-semibold text-zinc-900 transition-colors hover:border-zinc-300 hover:bg-zinc-100 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:border-zinc-700 dark:hover:bg-zinc-800"
                 >
                   <span
                     className={cn(
@@ -228,7 +228,9 @@ export function Navbar() {
                     {activeCert.track} · {activeCert.code}
                   </span>
                 </Link>
-              </>
+
+                <span className="md:hidden" aria-hidden="true" />
+              </div>
             ) : (
               <>
                 <Link
@@ -297,8 +299,8 @@ export function Navbar() {
             </nav>
           ) : null}
 
-          {/* Right actions — wraps cleanly onto a second row on narrow mobile screens */}
-          <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-1.5 sm:gap-2">
+          {/* Row 2 on mobile (full-width bar, flush left-to-right) / Right actions on desktop */}
+          <div className="flex w-full items-center justify-between gap-2 border-t border-zinc-200/70 px-4 py-2 dark:border-zinc-800/70 md:w-auto md:shrink-0 md:justify-end md:border-t-0 md:px-0 md:py-0">
             <button
               type="button"
               onClick={() => setSearchOpen(true)}
@@ -308,53 +310,54 @@ export function Navbar() {
               <Search className="h-3.5 w-3.5" />
               <span
                 className={cn(
-                  'hidden',
-                  isExamMode ? 'xl:inline' : 'sm:inline'
+                  isExamMode ? 'inline md:hidden xl:inline' : 'inline'
                 )}
               >
-                Search topics, CLI...
+                Search...
               </span>
               <kbd className="hidden rounded border border-zinc-200 bg-white px-1.5 py-0.5 font-mono text-[10px] font-semibold text-zinc-500 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-400 sm:inline">
                 ⌘K
               </kbd>
             </button>
 
-            <AccountMenu />
+            <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+              <AccountMenu />
 
-            <button
-              type="button"
-              onClick={toggleTheme}
-              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-600 transition-colors hover:bg-zinc-100 hover:text-zinc-950 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-50 sm:h-8 sm:w-8"
-              aria-label={
-                theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'
-              }
-              title={
-                theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'
-              }
-            >
-              {theme === 'dark' ? (
-                <Sun className="h-4 w-4" />
-              ) : (
-                <Moon className="h-4 w-4" />
-              )}
-            </button>
+              <button
+                type="button"
+                onClick={toggleTheme}
+                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-600 transition-colors hover:bg-zinc-100 hover:text-zinc-950 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-50 sm:h-8 sm:w-8"
+                aria-label={
+                  theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'
+                }
+                title={
+                  theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'
+                }
+              >
+                {theme === 'dark' ? (
+                  <Sun className="h-4 w-4" />
+                ) : (
+                  <Moon className="h-4 w-4" />
+                )}
+              </button>
 
-            <button
-              type="button"
-              onClick={() => setMobileMenuOpen((prev) => !prev)}
-              className={cn(
-                'inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-600 transition-colors hover:bg-zinc-100 hover:text-zinc-950 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-50 sm:h-8 sm:w-8',
-                isExamMode ? 'lg:hidden' : 'md:hidden'
-              )}
-              aria-label="Toggle navigation menu"
-              aria-expanded={mobileMenuOpen}
-            >
-              {mobileMenuOpen ? (
-                <X className="h-4 w-4" />
-              ) : (
-                <Menu className="h-4 w-4" />
-              )}
-            </button>
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen((prev) => !prev)}
+                className={cn(
+                  'inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-600 transition-colors hover:bg-zinc-100 hover:text-zinc-950 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-50 sm:h-8 sm:w-8',
+                  isExamMode ? 'lg:hidden' : 'md:hidden'
+                )}
+                aria-label="Toggle navigation menu"
+                aria-expanded={mobileMenuOpen}
+              >
+                {mobileMenuOpen ? (
+                  <X className="h-4 w-4" />
+                ) : (
+                  <Menu className="h-4 w-4" />
+                )}
+              </button>
+            </div>
           </div>
         </div>
 
