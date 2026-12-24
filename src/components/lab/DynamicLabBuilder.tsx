@@ -20,16 +20,16 @@ import {
   Unlock,
   Wrench,
 } from 'lucide-react';
-import type { Topic } from '@/types/curriculum';
+import type { Topic, TopicNavRef } from '@/types/curriculum';
 import { getLabTopologyPlan } from '@/data/enarsi/lab-topologies';
-import { buildCumulativeLab } from '@/lib/lab-builder';
+import { buildCumulativeLab, getLabsExtendedByTopic } from '@/lib/lab-builder';
 import { MASTERY_THRESHOLD_PERCENT, useStudyStore } from '@/lib/store';
 import { cn, getDifficultyBadgeClasses } from '@/lib/utils';
 import { LabTopologyPlanner } from '@/components/lab/LabTopologyPlanner';
 
 export interface DynamicLabBuilderProps {
   topic: Topic;
-  allTopics: Topic[];
+  allTopics: (Topic | TopicNavRef)[];
   showTopicSwitcher?: boolean;
 }
 
@@ -53,13 +53,11 @@ export function DynamicLabBuilder({
     setSelectedTopicId(topic.id);
   }, [topic.id]);
 
-  const activeTopic = useMemo(
-    () =>
-      showTopicSwitcher
-        ? allTopics.find((t) => t.id === selectedTopicId) ?? topic
-        : topic,
-    [showTopicSwitcher, allTopics, selectedTopicId, topic]
-  );
+  const activeTopic = useMemo<Topic>(() => {
+    if (!showTopicSwitcher) return topic;
+    const match = allTopics.find((t) => t.id === selectedTopicId);
+    return match && 'labGuide' in match ? match : topic;
+  }, [showTopicSwitcher, allTopics, selectedTopicId, topic]);
 
   const effectiveMasteredIds = useMemo(
     () => (hydrated ? masteredTopicIds : []),
@@ -104,6 +102,16 @@ export function DynamicLabBuilder({
   const topologyPlan = useMemo(
     () => getLabTopologyPlan(activeTopic.id),
     [activeTopic.id]
+  );
+
+  const outgoingExtensions = useMemo(
+    () => getLabsExtendedByTopic(activeTopic.id),
+    [activeTopic.id]
+  );
+
+  const topicById = useMemo(
+    () => new Map(allTopics.map((t) => [t.id, t])),
+    [allTopics]
   );
 
   const toggleIntegration = (modId: string, defaultEnabled: boolean) => {
@@ -274,12 +282,20 @@ export function DynamicLabBuilder({
                 const isEnabled = enabledIntegrationIds.includes(mod.id);
 
                 return (
-                  <button
+                  <div
                     key={mod.id}
-                    type="button"
+                    role="button"
+                    tabIndex={0}
+                    aria-pressed={isEnabled}
                     onClick={() => toggleIntegration(mod.id, isMastered)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        toggleIntegration(mod.id, isMastered);
+                      }
+                    }}
                     className={cn(
-                      'flex items-start gap-3 rounded-xl border p-3.5 text-left transition-all',
+                      'flex cursor-pointer items-start gap-3 rounded-xl border p-3.5 text-left transition-all',
                       isEnabled
                         ? isMastered
                           ? 'border-emerald-500/70 bg-emerald-50/70 ring-1 ring-emerald-500/20 dark:border-emerald-600 dark:bg-emerald-950/30'
@@ -300,19 +316,30 @@ export function DynamicLabBuilder({
                       {isEnabled && <Check className="h-3 w-3" />}
                     </span>
                     <div className="min-w-0 flex-1 space-y-1">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="rounded bg-zinc-900/10 px-1.5 py-0.5 font-mono text-[10px] font-bold text-zinc-800 dark:bg-zinc-100/10 dark:text-zinc-200">
-                          {mod.requiredBlueprintCode} {mod.requiredTopicTitle}
-                        </span>
-                        {isMastered ? (
-                          <span className="rounded-full border border-emerald-500/30 bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-emerald-800 dark:text-emerald-300">
-                            Mastered · Auto-Included
+                      <div className="flex flex-wrap items-center justify-between gap-1.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="rounded bg-zinc-900/10 px-1.5 py-0.5 font-mono text-[10px] font-bold text-zinc-800 dark:bg-zinc-100/10 dark:text-zinc-200">
+                            {mod.requiredBlueprintCode} {mod.requiredTopicTitle}
                           </span>
-                        ) : (
-                          <span className="rounded-full border border-blue-500/30 bg-blue-500/10 px-2 py-0.5 font-mono text-[10px] font-semibold text-blue-700 dark:text-blue-300">
-                            Optional · Click to Add
-                          </span>
-                        )}
+                          {isMastered ? (
+                            <span className="rounded-full border border-emerald-500/30 bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-emerald-800 dark:text-emerald-300">
+                              Mastered · Auto-Included
+                            </span>
+                          ) : (
+                            <span className="rounded-full border border-blue-500/30 bg-blue-500/10 px-2 py-0.5 font-mono text-[10px] font-semibold text-blue-700 dark:text-blue-300">
+                              Optional · Click to Add
+                            </span>
+                          )}
+                        </div>
+                        <Link
+                          href={`/certs/${activeTopic.certId}/topics/${mod.requiredMasteredTopicId}`}
+                          onClick={(e) => e.stopPropagation()}
+                          onKeyDown={(e) => e.stopPropagation()}
+                          className="inline-flex items-center gap-1 rounded-md border border-zinc-200 bg-white/90 px-2 py-0.5 text-[10px] font-semibold text-blue-600 transition-colors hover:border-blue-400 hover:bg-blue-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-blue-400 dark:hover:border-blue-600 dark:hover:bg-blue-950/40"
+                        >
+                          <span>Study {mod.requiredBlueprintCode}</span>
+                          <ArrowRight className="h-2.5 w-2.5" />
+                        </Link>
                       </div>
                       <span className="block text-xs font-semibold text-zinc-900 dark:text-zinc-100">
                         {mod.title}
@@ -356,7 +383,7 @@ export function DynamicLabBuilder({
                         {mod.topologyImpact}
                       </span>
                     </div>
-                  </button>
+                  </div>
                 );
               })}
             </div>
@@ -364,6 +391,77 @@ export function DynamicLabBuilder({
         ) : (
           <div className="mt-4 rounded-lg border border-dashed border-zinc-300 bg-white/70 p-3.5 text-xs text-zinc-600 dark:border-zinc-700 dark:bg-zinc-900/50 dark:text-zinc-400">
             This topic uses a focused standalone topology plan. Explore the Base Topology, Step Ladder, and Goal Network views above.
+          </div>
+        )}
+
+        {/* Outgoing: Other Host Labs Extended by This Subject */}
+        {outgoingExtensions.length > 0 && (
+          <div className="mt-4 border-t border-zinc-200/70 pt-3.5 dark:border-zinc-800">
+            <div className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-zinc-600 dark:text-zinc-300">
+              <Layers className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
+              <span>
+                Host Labs Extended by {activeTopic.blueprintCode} (
+                {outgoingExtensions.reduce(
+                  (sum, mod) => sum + mod.applicableToTopicIds.length,
+                  0
+                )}{' '}
+                Target Labs)
+              </span>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {outgoingExtensions.flatMap((mod) =>
+                mod.applicableToTopicIds.map((hostId) => {
+                  const hostTopic = topicById.get(hostId);
+                  const hostLabel = hostTopic
+                    ? `${hostTopic.blueprintCode} ${hostTopic.title}`
+                    : hostId;
+                  const href = `/certs/${activeTopic.certId}/topics/${hostId}`;
+
+                  if (showTopicSwitcher) {
+                    return (
+                      <div
+                        key={`${mod.id}::${hostId}`}
+                        className="inline-flex items-center overflow-hidden rounded-lg border border-zinc-200 bg-white/90 text-xs dark:border-zinc-700 dark:bg-zinc-900/80"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => setSelectedTopicId(hostId)}
+                          title={`${mod.title} — Switch builder to ${hostLabel}`}
+                          className="px-2.5 py-1.5 font-medium text-zinc-800 transition-colors hover:bg-blue-50 hover:text-blue-700 dark:text-zinc-200 dark:hover:bg-blue-950/40 dark:hover:text-blue-300"
+                        >
+                          <span className="font-mono text-[11px] font-bold text-blue-600 dark:text-blue-400">
+                            {hostTopic?.blueprintCode ?? ''}
+                          </span>{' '}
+                          {hostTopic?.title ?? hostId}
+                        </button>
+                        <Link
+                          href={href}
+                          title={`Open ${hostLabel} topic page`}
+                          className="border-l border-zinc-200 px-2 py-1.5 text-zinc-500 transition-colors hover:bg-zinc-100 hover:text-zinc-900 dark:border-zinc-700 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+                        >
+                          <ArrowRight className="h-3 w-3" />
+                        </Link>
+                      </div>
+                    );
+                  }
+
+                  return (
+                    <Link
+                      key={`${mod.id}::${hostId}`}
+                      href={href}
+                      title={`${mod.title} — ${hostLabel}`}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-white/90 px-2.5 py-1.5 text-xs font-medium text-zinc-800 transition-colors hover:border-blue-400 hover:bg-blue-50 hover:text-blue-700 dark:border-zinc-700 dark:bg-zinc-900/80 dark:text-zinc-200 dark:hover:border-blue-600 dark:hover:bg-blue-950/40 dark:hover:text-blue-300"
+                    >
+                      <span className="font-mono text-[11px] font-bold text-blue-600 dark:text-blue-400">
+                        {hostTopic?.blueprintCode ?? ''}
+                      </span>
+                      <span>{hostTopic?.title ?? hostId}</span>
+                      <ArrowRight className="h-3 w-3 text-zinc-400" />
+                    </Link>
+                  );
+                })
+              )}
+            </div>
           </div>
         )}
       </section>

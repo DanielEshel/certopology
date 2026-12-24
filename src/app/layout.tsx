@@ -2,8 +2,16 @@ import type { Metadata } from 'next';
 import { Inter, JetBrains_Mono } from 'next/font/google';
 import { Navbar } from '@/components/layout/Navbar';
 import { ThemeProvider } from '@/components/layout/ThemeProvider';
+import { ENARSI_TOPICS } from '@/data/enarsi';
 import { StudyProvider } from '@/lib/store';
 import './globals.css';
+
+const TOPIC_SECTION_IDS: Record<string, string[]> = Object.fromEntries(
+  ENARSI_TOPICS.map((topic) => [
+    topic.id,
+    topic.sections.map((section) => section.id),
+  ])
+);
 
 const inter = Inter({
   subsets: ['latin'],
@@ -37,9 +45,17 @@ export default function RootLayout({
       className={`${inter.variable} ${jetbrainsMono.variable}`}
       suppressHydrationWarning
     >
+      <head>
+        <link
+          rel="alternate"
+          type="text/plain"
+          title="Certopology LLMs Index"
+          href="/llms.txt"
+        />
+      </head>
       <body className="min-h-screen bg-[#FAFAFA] font-sans text-[#09090B] antialiased selection:bg-blue-600/15 selection:text-blue-700 dark:bg-[#09090B] dark:text-[#FAFAFA] dark:selection:bg-blue-500/25 dark:selection:text-blue-300">
         <ThemeProvider>
-          <StudyProvider>
+          <StudyProvider topicSectionIds={TOPIC_SECTION_IDS}>
             <div className="flex min-h-screen flex-col">
               <Navbar />
               <main className="flex-1">{children}</main>

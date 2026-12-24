@@ -92,6 +92,7 @@ export const bgpAdvancedTopic: Topic = {
     'route-redistribution',
     'route-summarization',
     'mpls-l3vpn',
+    'bfd-operations',
   ],
   sections: [
     {
@@ -1608,6 +1609,60 @@ export const bgpAdvancedTopic: Topic = {
             'IOS-XE enables `send-community extended` automatically for `vpnv4`, whereas `ipv4 unicast` requires `send-community extended` or `both`.',
           ],
         },
+        {
+          id: 'bgp-advanced-s4-l5',
+          heading: 'IPv6 MP-BGP Configuration & Next-Hop Caveats',
+          summary: 'Configure address-family ipv6 unicast with no bgp default ipv4-unicast, interpret RFC 2545 16-byte versus 32-byte link-local next hops, and fix the ::FFFF:x.x.x.x IPv4-mapped next-hop trap.',
+          content: [
+            'By default, Cisco IOS-XE automatically activates every BGP `neighbor` under `address-family ipv4 unicast`. Best practice for dual-stack or IPv6-only peers configures `no bgp default ipv4-unicast` under `router bgp <asn>`, declares transport-level `neighbor` statements, and explicitly activates IPv6 peering inside `address-family ipv6 unicast` with `neighbor <addr> activate` so IPv4 and IPv6 families never leak unintended routes.',
+            'Under RFC 2545, `MP_REACH_NLRI` (`Type 14`, Lesson 3) encodes either a `16`-byte global IPv6 next hop or a `32`-byte next hop containing a `16`-byte global unicast address followed by a `16`-byte `FE80::` link-local address on shared subnets. When peering exclusively over link-local addresses (`neighbor FE80::2%Gi0/1` with `update-source Gi0/1`) and no global IPv6 address exists on the interface, outbound `route-map` policies must rewrite the next hop to a routable global IPv6 address before advertising prefixes onward.',
+            'Activating `address-family ipv6 unicast` over an IPv4 TCP BGP session triggers a classic MP-BGP failure: IOS-XE encodes the IPv4 peer IP as an IPv4-mapped IPv6 address (`::FFFF:x.x.x.x`) inside `MP_REACH_NLRI`. Because IPv6 forwarding cannot resolve `::FFFF:x.x.x.x` in the IPv6 RIB, received prefixes remain valid (`*`) yet non-best and uninstalled (`inaccessible`). Fix this by applying an inbound or outbound `route-map` with `set ipv6 next-hop <global-ipv6>`, and configure `neighbor <ip> next-hop-self` under `address-family ipv6 unicast` on `iBGP` edge routers.',
+          ],
+          comparisonTable: {
+            headers: [
+              'Peering Mode',
+              'Next-Hop Length',
+              'MP_REACH_NLRI Behavior',
+              'Required IOS-XE Mitigation',
+            ],
+            rows: [
+              [
+                'IPv6 Global (Direct / Loopback)',
+                '`16` bytes (or `32` bytes on shared link)',
+                'Carries global IPv6 next hop; loopback sessions require IGP reachability',
+                'Configure `next-hop-self` under `address-family ipv6 unicast` on `iBGP` edge ASBRs',
+              ],
+              [
+                'IPv6 Shared Subnet (Global + `FE80::`)',
+                '`32` bytes (Global + Link-Local)',
+                'Includes both global and `FE80::` addresses per RFC 2545; peer recurses via `FE80::`',
+                'Automatic on directly connected global IPv6 interfaces',
+              ],
+              [
+                'Link-Local Only (`FE80::x%<intf>`)',
+                '`16` bytes (`FE80::` only if no global IP)',
+                'Link-local next hop has link scope only and is unusable off-link',
+                'Use `neighbor FE80::x%<intf>` + `update-source <intf>` and set a global next hop via `route-map`',
+              ],
+              [
+                'IPv6 AF over IPv4 TCP Session',
+                '`16` bytes (`::FFFF:x.x.x.x`)',
+                'Encodes IPv4-mapped `::FFFF:x.x.x.x`; IPv6 RIB marks routes `inaccessible` (`*` without `>`)',
+                'Apply inbound or outbound `route-map` with `set ipv6 next-hop <global-ipv6>`',
+              ],
+            ],
+          },
+          callout: {
+            type: 'exam-trap',
+            title: 'IPv4-Mapped ::FFFF:x.x.x.x Next Hops Prevent IPv6 RIB Installation',
+            body: 'Activating `address-family ipv6 unicast` on an IPv4 BGP neighbor sets `MP_REACH_NLRI` next hops to `::FFFF:x.x.x.x`. Prefixes appear in `show bgp ipv6 unicast` yet never install into `show ipv6 route` until a `route-map` overrides `set ipv6 next-hop <global-ipv6>` or peering moves to native IPv6 TCP.',
+          },
+          keyTakeaways: [
+            'Configure `no bgp default ipv4-unicast` and activate each peer explicitly under `address-family ipv6 unicast` (`neighbor <addr> activate`).',
+            'RFC 2545 carries `16`-byte (global) or `32`-byte (global + `FE80::` link-local) next hops; link-local peering uses `FE80::x%<intf>` plus `update-source <intf>`.',
+            'Carrying IPv6 NLRI over an IPv4 TCP session injects unusable `::FFFF:x.x.x.x` next hops, fixed with `route-map` `set ipv6 next-hop <global-ipv6>` and `iBGP` `next-hop-self`.',
+          ],
+        },
       ],
       keyTakeaways: [
         '`COMMUNITY` (`Type 8`) tags routes for scalable policy and enforces `no-export`/`no-advertise` scopes, requiring `send-community` on IOS-XE `ipv4 unicast`.',
@@ -1870,29 +1925,33 @@ export const bgpAdvancedTopic: Topic = {
         {
           id: 'bgp-advanced-s6-l7',
           heading: 'Prefix-Lists, AS-Path Regex & Community Filtering',
-          summary: 'Enforce inbound and outbound BGP route policy using prefix-lists, AS_PATH regular expressions, community-lists, and route-maps.',
+          summary: 'Enforce inbound and outbound BGP route policy using prefix-lists, AS_PATH regular expressions, filter-lists, community-lists, and route-maps.',
           content: [
             'Production BGP edges combine `ip prefix-list` (radix-tree prefix and length matching), `ip as-path access-list` (regular expressions evaluated against `AS_PATH`), `ip community-list` (`standard` or `expanded`), and `route-map` policies. Prefix-lists filter exact subnet ranges cleanly, whereas community-lists match policy tags attached upstream without hardcoding prefix boundaries.',
             'Common `AS_PATH` regex patterns include `^$` (locally originated routes with an empty `AS_PATH`), `^65100_` (routes learned directly from neighbor AS `65100`), `_65100_` (any path traversing `65100`), and `_65100$` (routes originated by `65100`). The underscore `_` matches the start of a string, end of a string, space, or delimiter boundary inside an `AS_PATH`.',
+            'Configure filters with `ip as-path access-list <1-500> {permit | deny} <regex>` and bind them directly using `neighbor <ip> filter-list <1-500> {in | out}` (or via `match as-path` in a `route-map`). Dual-homed customer edge routers apply an outbound `filter-list` permitting only `^$` toward both ISPs to block transit advertisements, while `permit .*` uses the `.*` wildcard to match any remaining path after explicit `deny` rules. Always verify regex matches before applying policy with `show bgp ipv4 unicast regexp <pattern>`.',
           ],
           keyTakeaways: [
-            '`ip prefix-list` filters exact prefixes and mask ranges, while `ip community-list` matches attached `COMMUNITY` policy tags.',
-            '`ip as-path access-list` uses `^$` for local-AS routes, `^ASN_` for directly attached ASNs, and `_ASN$` for originating ASNs.',
-            'Combining `match` clauses inside a `route-map` lets edge routers filter routes and adjust `LOCAL_PREF`, `MED`, or prepending in one policy.',
+            '`ip as-path access-list <1-500>` with `neighbor <ip> filter-list <1-500> {in | out}` filters directly on `AS_PATH` regex patterns (`permit .*` overrides the implicit deny).',
+            'Dual-homed customer edges advertise only `^$` outbound to prevent acting as an unintended ISP-to-ISP transit AS.',
+            'Test regular expressions live against the BGP table with `show bgp ipv4 unicast regexp <pattern>` before attaching a `filter-list` or `route-map`.',
           ],
         },
         {
           id: 'bgp-advanced-s6-l8',
-          heading: 'Shared-ASN Loops (as-override/allowas-in), Maximum-Prefix & BFD',
-          summary: 'Permit same-ASN MPLS customer transit and protect BGP sessions with maximum-prefix limits and BFD fall-over.',
+          heading: 'Shared-ASN Loops, Private AS Removal, Local-AS, Max-Prefix & BFD',
+          summary: 'Handle same-ASN MPLS customer loops, strip private ASNs with remove-private-as, migrate ASNs via local-as, and protect sessions with maximum-prefix and BFD.',
           content: [
             'When dual customer sites share the same private ASN (`65100`) across an MPLS provider (`AS 65000`), Site-2 CE drops Site-1 updates due to `AS_PATH` loop detection (Part 1). To permit transit, either configure `neighbor <ce> as-override` on the provider PE VRF (replacing `65100` with `65000` before advertising to Site-2) or configure `neighbor <pe> allowas-in [count]` on the customer CE (paired with Site of Origin `SoO`, Part 4, on dual-homed sites).',
+            'Before advertising routes to public ISPs, `neighbor <ip> remove-private-as [all [replace-as]]` operates outbound on `eBGP` sessions only to strip private 2-byte (`64512–65534`) and 4-byte (`4200000000–4294967294`, RFC 6996) ASNs. By default, stripping is skipped if the `AS_PATH` contains any public ASN, contains the receiving `eBGP` peer’s own ASN, or includes confederation segments. Adding `all` removes private ASNs even when mixed with public ASNs, while `all replace-as` replaces each stripped private ASN with the local ASN to preserve `AS_PATH` length.',
+            'During ASN migrations or mergers, `neighbor <ip> local-as <alt-asn> [no-prepend [replace-as [dual-as]]]` presents an alternate ASN to a specific `eBGP` neighbor. By default, IOS-XE prepends both `<alt-asn>` and the real `router bgp` ASN; `no-prepend` omits `<alt-asn>` on inbound routes, `replace-as` omits the real ASN outbound, and `dual-as` accepts connections targeting either ASN.',
             'Protect control planes from route leaks with `neighbor <ip> maximum-prefix <limit> [<threshold-%>] [restart <min>]`. For example, `maximum-prefix 5000 80 restart 5` logs a warning at `4,000` prefixes (`80%`), tears down the session with `NOTIFICATION` `6/1` above `5,000`, and automatically waits `5` minutes in `Idle (PfxCt)` before retrying (omitting `restart` locks the peer `Idle` until manual reset). Pair sessions with `neighbor <ip> fall-over bfd` for sub-second link failure detection.',
           ],
           keyTakeaways: [
             'Shared-ASN MPLS sites resolve `AS_PATH` drops via PE `as-override` or CE `allowas-in` (guarded by `SoO`).',
-            '`maximum-prefix <max> <pct> restart <min>` warns at `pct%`, drops the session above `max`, and recovers after `min` minutes.',
-            '`neighbor <ip> fall-over bfd` decouples link-failure detection from the slow BGP `180`s Hold Timer.',
+            '`remove-private-as` (eBGP outbound) skips mixed public/private paths by default; `all` forces stripping and `replace-as` preserves `AS_PATH` length with the local ASN.',
+            '`local-as <alt-asn> [no-prepend [replace-as [dual-as]]]` eases ASN migrations without breaking existing peerings.',
+            '`maximum-prefix <max> <pct> restart <min>` and `neighbor <ip> fall-over bfd` guard table scale and sub-second convergence.',
           ],
         },
       ],
@@ -1937,6 +1996,7 @@ export const bgpAdvancedTopic: Topic = {
           content: [
             'When `show bgp ipv4 unicast summary` fails to report a prefix count (a numeric `State/PfxRcd`), the session state reveals where setup failed. Peers stuck in `Idle` either have no route in the RIB to reach the neighbor IP, are administratively disabled (`Idle (Admin)`), or tripped `maximum-prefix` (`Idle (PfxCt)`, Part 6).',
             'Peers cycling between `Connect` and `Active` (often showing `MsgRcvd 0` and `MsgSent 0` or `1`) indicate that the TCP Port `179` three-way handshake is failing (Part 2). Common causes include an intervening firewall, ACL, or CoPP policy dropping TCP `179`, asymmetric loopback sourcing missing `update-source Loopback0`, `eBGP` default `TTL 1` dropping multi-hop packets without `ebgp-multihop` (Part 1), or mismatched TCP MD5 Option `19` (`neighbor ... password`).',
+            'For suspected TCP MD5 authentication mismatches (`neighbor <ip> password`), inspect active socket states with `show tcp brief` and `show bgp neighbors <ip>`, and enable `debug ip tcp transactions` to observe rejected `SYN` segments. IOS-XE logs `%TCP-6-BADAUTH: Invalid MD5 digest` when peer secrets differ or `%TCP-6-BADAUTH: No MD5 digest` when only one side configures MD5 or a firewall strips Option `19`.',
             'When TCP succeeds yet the session drops immediately in `OpenSent` or `OpenConfirm`, inspect `Last reset` in `show bgp neighbors <ip>` for `NOTIFICATION` codes (Part 2). Code `2/2` (`Bad Peer AS`) signals a `remote-as` mismatch, while `2/3` (`Bad BGP Identifier`) reveals a duplicate `bgp router-id`.',
           ],
           comparisonTable: {
@@ -1961,6 +2021,7 @@ export const bgpAdvancedTopic: Topic = {
           content: [
             'An `Established` peering does not guarantee routes enter the forwarding table. When `show bgp ipv4 unicast <prefix>` shows `*` (valid) without `>` (best) and labels the next hop `inaccessible`, the `NEXT_HOP` IP has no route in the local RIB—typically because an ASBR omitted `neighbor <ip> next-hop-self` toward its `iBGP` peers or RR (Parts 3, 5, and 6).',
             'If `show bgp` displays `r>` (`RIB-failure`), BGP selected a best path yet lost to a lower Administrative Distance source in the RIB—for instance, OSPF (`AD 110`) or EIGRP (`AD 90`) defeating `iBGP` (`AD 200`). Run `show bgp ipv4 unicast rib-failure` to view the competing protocol.',
+            'In IPv6 MP-BGP deployments, activating `address-family ipv6 unicast` over an IPv4 TCP session causes `show bgp ipv6 unicast` to show an unusable IPv4-mapped next hop (`::FFFF:x.x.x.x`) marked `inaccessible` (`*` without `>`, Part 4). Remediate by applying an inbound or outbound `route-map` setting `set ipv6 next-hop <global-ipv6>`, or peer over native IPv6 TCP.',
             'Silent inbound drops also occur when loop checks reject valid traffic patterns: shared-ASN MPLS customer sites drop peer updates on `AS_PATH` unless PE `as-override` or CE `allowas-in` is configured (Part 6), while redundant RRs sharing a `bgp cluster-id` drop cross-reflections carrying their own Cluster ID when a client loses its direct RR link (Parts 4 and 6). Finally, verify `no synchronization` is active if `iBGP` routes fail to advertise to `eBGP` peers (Part 5).',
           ],
           keyTakeaways: [
@@ -2184,6 +2245,70 @@ Routing Descriptor Blocks:
         {
           token: 'maximum-paths 2',
           explanation: 'Installs up to 2 eBGP paths into the RIB when tied through Step 8.',
+        },
+      ],
+    },
+    {
+      id: 'cmd-bgp-filter-remove-private-as',
+      title: 'AS-Path Filter-List (^$ Anti-Transit) & Private AS Removal',
+      mode: 'Router Config',
+      syntax: 'neighbor <ip> filter-list <1-500> out / neighbor <ip> remove-private-as [all [replace-as]]',
+      purpose:
+        'Prevent dual-homed customer transit via ^$ outbound filtering and strip private ASNs (64512-65534 / 4200000000-4294967294) toward an ISP.',
+      exampleConfig: `ip as-path access-list 10 permit ^$
+!
+router bgp 65001
+ neighbor 198.51.100.2 remote-as 65002
+ !
+ address-family ipv4 unicast
+  neighbor 198.51.100.2 filter-list 10 out
+  neighbor 198.51.100.2 remove-private-as all replace-as`,
+      sampleOutput: `R1# show bgp ipv4 unicast regexp ^$
+BGP table version is 14, local router ID is 10.255.0.1
+     Network          Next Hop            Metric LocPrf Weight Path
+ *>  192.0.2.0/24     0.0.0.0                  0         32768 i`,
+      annotations: [
+        {
+          token: 'ip as-path access-list 10 permit ^$',
+          explanation: 'Matches only locally originated routes (empty AS_PATH) to block ISP-to-ISP transit.',
+        },
+        {
+          token: 'remove-private-as all replace-as',
+          explanation: 'Strips private ASNs even when mixed with public ASNs and substitutes local ASN 65001.',
+        },
+      ],
+    },
+    {
+      id: 'cmd-bgp-ipv6-mpbgp-nexthop',
+      title: 'IPv6 MP-BGP Activation & IPv4-Mapped Next-Hop Fix',
+      mode: 'Router Config',
+      syntax: 'no bgp default ipv4-unicast / address-family ipv6 unicast / set ipv6 next-hop <addr>',
+      purpose:
+        'Activate IPv6 MP-BGP explicitly and override ::FFFF:x.x.x.x next hops when transporting IPv6 NLRI over an IPv4 TCP session.',
+      exampleConfig: `route-map RM_FIX_V6_NH permit 10
+ set ipv6 next-hop 2001:db8:12::2
+!
+router bgp 65001
+ no bgp default ipv4-unicast
+ neighbor 10.0.12.2 remote-as 65002
+ !
+ address-family ipv6 unicast
+  neighbor 10.0.12.2 activate
+  neighbor 10.0.12.2 route-map RM_FIX_V6_NH in`,
+      sampleOutput: `R1# show bgp ipv6 unicast 2001:db8:200::/48
+BGP routing table entry for 2001:db8:200::/48, version 5
+Paths: (1 available, best #1, table default)
+  65002
+    2001:db8:12::2 from 10.0.12.2 (10.255.0.2)
+      Origin IGP, localpref 100, valid, external, best`,
+      annotations: [
+        {
+          token: 'no bgp default ipv4-unicast',
+          explanation: 'Prevents IOS XE from activating neighbors under IPv4 unicast automatically.',
+        },
+        {
+          token: 'set ipv6 next-hop 2001:db8:12::2',
+          explanation: 'Replaces the unusable ::FFFF:10.0.12.2 IPv4-mapped next hop with a routable global IPv6 address.',
         },
       ],
     },

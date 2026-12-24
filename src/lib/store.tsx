@@ -8,7 +8,6 @@ import React, {
   useMemo,
   useState,
 } from 'react';
-import { ENARSI_TOPICS } from '@/data/enarsi';
 import { DEFAULT_EMULATOR_CONFIG } from '@/lib/emulator';
 import type {
   ConceptPerformance,
@@ -34,10 +33,6 @@ export function scoreToSectionStatus(scorePercent: number): SectionMasteryStatus
   }
   return 'unfinished';
 }
-
-const TOPIC_SECTION_IDS = new Map<string, string[]>(
-  ENARSI_TOPICS.map((topic) => [topic.id, topic.sections.map((section) => section.id)])
-);
 
 interface PersistedStudyState {
   sectionProgress: Record<string, SectionProgressRecord>;
@@ -187,7 +182,13 @@ function isStaticQuestionId(questionId: string): boolean {
   );
 }
 
-export function StudyProvider({ children }: { children: React.ReactNode }) {
+export function StudyProvider({
+  children,
+  topicSectionIds = {},
+}: {
+  children: React.ReactNode;
+  topicSectionIds?: Record<string, string[]>;
+}) {
   const [hydrated, setHydrated] = useState(false);
   const [state, setState] = useState<PersistedStudyState>(DEFAULT_STUDY_STATE);
 
@@ -210,17 +211,19 @@ export function StudyProvider({ children }: { children: React.ReactNode }) {
   }, [hydrated, state]);
 
   const masteredTopicIds = useMemo(() => {
-    return ENARSI_TOPICS.filter(
-      (topic) =>
-        topic.sections.length > 0 &&
-        topic.sections.every(
-          (section) =>
-            state.sectionProgress[section.id]?.status === 'mastered' &&
-            (state.sectionProgress[section.id]?.bestScorePercent ?? 0) >=
-              MASTERY_THRESHOLD_PERCENT
-        )
-    ).map((topic) => topic.id);
-  }, [state.sectionProgress]);
+    return Object.entries(topicSectionIds)
+      .filter(
+        ([, sectionIds]) =>
+          sectionIds.length > 0 &&
+          sectionIds.every(
+            (sectionId) =>
+              state.sectionProgress[sectionId]?.status === 'mastered' &&
+              (state.sectionProgress[sectionId]?.bestScorePercent ?? 0) >=
+                MASTERY_THRESHOLD_PERCENT
+          )
+      )
+      .map(([topicId]) => topicId);
+  }, [topicSectionIds, state.sectionProgress]);
 
   const toggleTopicBookmarked = useCallback((topicId: string) => {
     setState((prev) => {
@@ -345,7 +348,7 @@ export function StudyProvider({ children }: { children: React.ReactNode }) {
 
   const getTopicStatus = useCallback(
     (topicId: string, sectionIds?: string[]): TopicStatusSummary => {
-      const targetIds = sectionIds ?? TOPIC_SECTION_IDS.get(topicId) ?? [];
+      const targetIds = sectionIds ?? topicSectionIds[topicId] ?? [];
       const totalSections = targetIds.length;
       if (totalSections === 0) {
         return {
@@ -399,7 +402,7 @@ export function StudyProvider({ children }: { children: React.ReactNode }) {
           attemptedCount > 0 ? Math.round(bestScoreSum / attemptedCount) : null,
       };
     },
-    [state.sectionProgress]
+    [state.sectionProgress, topicSectionIds]
   );
 
   const getWeakConcepts = useCallback(

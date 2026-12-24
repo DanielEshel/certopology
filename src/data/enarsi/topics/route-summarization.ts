@@ -272,6 +272,54 @@ export const routeSummarizationTopic: Topic = {
             'Cisco IOS-XE defaults local `Null0` AD to `5` (EIGRP), `110` (OSPF), and `200` (BGP).',
           ],
         },
+        {
+          id: 'route-summarization-s1-l4',
+          heading: 'Classful auto-summary Across RIPv2, EIGRP & BGP',
+          summary: 'Compare legacy classful auto-summary defaults and summarization scopes across RIPv2, EIGRP, and BGP on Cisco IOS-XE.',
+          content: [
+            'Legacy distance-vector protocols historically summarized subnets automatically whenever updates crossed a major Class A, B, or C network boundary. Understanding where `auto-summary` remains enabled by default on Cisco IOS-XE—and how its scope differs across RIPv2, EIGRP, and BGP—prevents silent blackholes in discontiguous IP topologies.',
+            'In RIPv2 (`router rip` with `version 2`), `auto-summary` is enabled by default and collapses subnets into major classful networks at classful borders, breaking discontiguous subnets unless `no auto-summary` is configured. Even with manual `ip summary-address rip <net> <mask>`, IOS-XE refuses to supernet past the major classful boundary and rejects shorter masks with `Summary mask must be greater or equal to major net`.',
+            'Modern EIGRP on Cisco IOS-XE 15+ and 17.x defaults to `no auto-summary`; enabling `auto-summary` causes EIGRP to summarize only locally originated routes at major classful boundaries. Similarly, BGP has defaulted to `no auto-summary` since IOS 12.2(8)T and across all IOS-XE releases. When `auto-summary` is manually enabled under `router bgp`, it applies exclusively to locally originated prefixes injected via `network <classful-net>` (without `mask`) or `redistribute` (requiring at least one active component in the local RIB) and never summarizes transit `eBGP` or `iBGP` routes.',
+          ],
+          comparisonTable: {
+            headers: [
+              'Protocol',
+              'IOS-XE Default',
+              'Summarization Scope & Trigger',
+              'Key Classful Constraint',
+            ],
+            rows: [
+              [
+                'RIPv2 (`version 2`)',
+                '`auto-summary` ON',
+                'Summarizes across major classful boundaries on egress',
+                'Manual `ip summary-address rip` cannot supernet past classful boundary (`Summary mask must be greater or equal to major net`)',
+              ],
+              [
+                'EIGRP (IOS-XE 15+/17.x)',
+                '`no auto-summary`',
+                'Summarizes only locally originated routes at classful borders when enabled',
+                'Never summarizes transit routes received from neighbors; install `Null0` when active',
+              ],
+              [
+                'BGP (IOS 12.2(8)T+ / IOS-XE)',
+                '`no auto-summary`',
+                'Applies only to local `network` (no `mask`) and `redistribute` into BGP',
+                'Requires a matching component in the local IP RIB; never summarizes transit `eBGP`/`iBGP` routes',
+              ],
+            ],
+          },
+          callout: {
+            type: 'exam-trap',
+            title: 'RIPv2 Manual Summary Supernet Rejection',
+            body: 'Unlike EIGRP (`ip summary-address eigrp`), which permits arbitrary CIDR supernets across multiple Class C blocks, RIPv2 enforces classful boundaries on `ip summary-address rip`: attempting to summarize `192.168.0.0/22` returns `Summary mask must be greater or equal to major net`.',
+          },
+          keyTakeaways: [
+            'RIPv2 leaves `auto-summary` enabled by default and forbids manual supernets shorter than the major classful mask.',
+            'EIGRP defaults to `no auto-summary` on IOS-XE 15+/17.x; enabling it summarizes only locally originated prefixes at classful boundaries.',
+            'BGP defaults to `no auto-summary`; when enabled, it affects only `network` (without `mask`) and `redistribute`, never transit `eBGP`/`iBGP` prefixes.',
+          ],
+        },
       ],
       equipmentDiagram: {
         id: 'summary-null0-firewall-diagram',
@@ -926,6 +974,13 @@ export const routeSummarizationTopic: Topic = {
           remediation: 'Match leaked prefixes with `permit` in `unsuppress-map` or EIGRP `leak-map` (and `permit` in `suppress-map` only for prefixes to hide), and permit them in outbound neighbor policies.',
           relatedProtocol: 'BGP / EIGRP (Parts 2 & 4)',
         },
+        {
+          title: 'Discontiguous Subnet Blackholes Under RIPv2 or BGP auto-summary',
+          triggerCondition: 'Leaving `auto-summary` enabled under `router rip` (`version 2`) across discontiguous `172.16.x.0/24` sites, attempting `ip summary-address rip` past a classful boundary, or enabling `auto-summary` under `router bgp` with classful `network` or `redistribute` commands.',
+          behavior: 'RIPv2 advertises competing `172.16.0.0/16` summaries from multiple routers and drops manual supernets with `Summary mask must be greater or equal to major net`; under BGP, `auto-summary` aggregates locally injected `network` (without `mask`) and `redistribute` routes to classful boundaries while leaving transit `eBGP`/`iBGP` prefixes untouched (see Part 1).',
+          remediation: 'Configure `no auto-summary` under `router rip` (`version 2`) and `router bgp` (default on modern IOS-XE), and use `network <prefix> mask <mask>` or `aggregate-address` for explicit CIDR control.',
+          relatedProtocol: 'RIPv2 / BGP / EIGRP (Part 1)',
+        },
       ],
       keyTakeaways: [
         'Trace blackholes systematically across protocol tables (`show ip bgp` / `eigrp` / `ospf`), RIB (`AD 5` / `110` / `200` `Null0`), and CEF LPM.',
@@ -1013,6 +1068,47 @@ aggregate-address 198.51.100.0 255.255.252.0 as-set summary-only`,
         {
           token: '{65002,65003}',
           explanation: 'Unordered AS_SET generated by as-set for inter-AS loop prevention.',
+        },
+      ],
+    },
+    {
+      id: 'cmd-sum-auto-summary',
+      title: 'RIPv2 & BGP auto-summary Controls & Classful Boundary',
+      mode: 'Router Config',
+      syntax: 'no auto-summary | ip summary-address rip <net> <mask>',
+      purpose:
+        'Disable classful auto-summary in RIPv2 to preserve discontiguous VLSM subnets, observe the RIPv2 classful summary mask limit, and confirm BGP no auto-summary defaults.',
+      exampleConfig: `router rip
+ version 2
+ no auto-summary
+!
+interface GigabitEthernet0/1
+ ip summary-address rip 172.16.0.0 255.255.252.0
+!
+router bgp 65001
+ no auto-summary
+ address-family ipv4 unicast
+  network 10.10.20.0 mask 255.255.255.0`,
+      sampleOutput: `R1(config-if)# ip summary-address rip 192.168.0.0 255.255.252.0
+Summary mask must be greater or equal to major net
+
+R1# show ip protocols | include Automatic|Routing Protocol
+Routing Protocol is "rip"
+  Automatic network summarization is not in effect
+Routing Protocol is "bgp 65001"
+  Automatic summarization: disabled`,
+      annotations: [
+        {
+          token: 'no auto-summary',
+          explanation: 'Required under RIPv2 because auto-summary is enabled by default; already the default under modern IOS-XE EIGRP and BGP.',
+        },
+        {
+          token: 'Summary mask must be greater or equal to major net',
+          explanation: 'RIPv2 rejects manual summaries shorter than the major classful boundary (e.g., /22 for a Class C 192.168.x.0 network).',
+        },
+        {
+          token: 'network 10.10.20.0 mask 255.255.255.0',
+          explanation: 'With BGP no auto-summary, exact subnet masks preserve CIDR prefixes; when auto-summary is enabled, only classful network (without mask) and redistribute summarize locally.',
         },
       ],
     },

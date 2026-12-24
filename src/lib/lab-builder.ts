@@ -187,6 +187,16 @@ export function getIntegrationsForTopic(topicId: string): LabIntegrationModule[]
 }
 
 /**
+ * Returns all cumulative lab integration modules authored by (requiring mastery of)
+ * a given topic ID, representing other host labs extended by this topic.
+ */
+export function getLabsExtendedByTopic(topicId: string): LabIntegrationModule[] {
+  return ENARSI_LAB_INTEGRATIONS.filter(
+    (mod) => mod.requiredMasteredTopicId === topicId
+  );
+}
+
+/**
  * Composes a cumulative, multi-protocol ENARSI lab specification for a primary
  * topic by merging its core lab guide with any selected cross-topic integrations
  * (including their newly added network elements, links, and resolved configs).

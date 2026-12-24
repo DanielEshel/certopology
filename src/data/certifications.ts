@@ -34,7 +34,7 @@ export const CERTIFICATIONS: CertificationMeta[] = [
         title: 'Layer 3 Technologies',
         weightPercent: 35,
         description:
-          'Administrative distance, PBR, redistribution, loop prevention, summarization, EIGRP, OSPFv2/v3, BGP path selection, and VRF-Lite.',
+          'Administrative distance, PBR, redistribution, loop prevention, summarization, EIGRP, OSPFv2/v3, BGP path selection, VRF-Lite, and BFD.',
         topicIds: [
           'ad-route-selection',
           'route-maps-pbr',
@@ -45,6 +45,7 @@ export const CERTIFICATIONS: CertificationMeta[] = [
           'ospf-advanced',
           'bgp-advanced',
           'vrf-lite',
+          'bfd-operations',
         ],
       },
       {
@@ -75,11 +76,12 @@ export const CERTIFICATIONS: CertificationMeta[] = [
         title: 'Infrastructure Services',
         weightPercent: 25,
         description:
-          'Device management (Syslog, SNMPv3, NTP), DHCPv4/v6 relay and prefix delegation, IP SLA, Flexible NetFlow, and Cisco DNA Center assurance.',
+          'Device management (HTTP/HTTPS, SCP/FTP, SNMPv2c/v3, Syslog, Model-Driven Telemetry, NTP), DHCPv4/v6 server/relay/options, IP SLA, Flexible NetFlow/IPFIX, and Cisco Catalyst Center Assurance.',
         topicIds: [
           'device-management',
           'dhcp-ipv4-ipv6',
           'network-assurance-troubleshooting',
+          'catalyst-center-assurance',
         ],
       },
     ],

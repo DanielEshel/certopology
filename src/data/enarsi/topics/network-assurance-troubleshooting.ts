@@ -81,7 +81,7 @@ export const networkAssuranceTroubleshootingTopic: Topic = {
     },
   ],
   prerequisites: ['route-maps-pbr', 'device-management'],
-  relatedTopicIds: ['route-maps-pbr', 'ad-route-selection', 'device-management'],
+  relatedTopicIds: ['route-maps-pbr', 'ad-route-selection', 'device-management', 'catalyst-center-assurance'],
   sections: [
     {
       id: 'network-assurance-troubleshooting-s1',
@@ -298,7 +298,7 @@ export const networkAssuranceTroubleshootingTopic: Topic = {
             'Protect production router CPU stability with no logging console, buffered logging, debug condition filters, and clean teardown commands.',
           content: [
             'Unfiltered debugging such as `debug ip packet` forces transit packets to punt from CEF hardware/fast-path to the route processor CPU and print synchronously to the slow serial console port. On a multi-gigabit production router, unfiltered debugging rapidly saturates CPU cycles and can lock out SSH management sessions.',
-            'To inspect live control-plane behavior safely, first disable serial console flooding (`no logging console`), keep logs in RAM (`logging buffered`), and enable `terminal monitor` on your SSH/VTY session. Next, apply `debug condition` filters (`interface`, `vrf`, `ip`, or `mac-address`) before activating the protocol debug so IOS-XE only emits output matching that specific interface, VRF, or peer. For high-rate data-plane packet inspection, prefer filtered Embedded Packet Capture (Part 5) instead of `debug ip packet`.',
+            'To inspect live control-plane behavior safely, first disable serial console flooding (`no logging console`), keep logs in RAM (`logging buffered`), and enable `terminal monitor` on your SSH/VTY session. Next, apply `debug condition` filters (`interface`, `vrf`, `ip`, `mac-address`, or `username <user>`) before activating the protocol debug. When multiple conditions exist, IOS-XE applies implicit `OR` logic across multiple values of the same condition type (such as two `interface` conditions) and implicit `AND` logic across different condition types (such as `interface` plus `vrf` or `username`). For high-rate data-plane packet inspection, prefer filtered Embedded Packet Capture (Part 5) instead of `debug ip packet`.',
             'Always verify active scope with `show debug` and `show debug condition` before and during troubleshooting. When removing a single filter without stopping other active debug sessions, use `no debug condition interface <intf>`; when finishing completely, run `undebug all` (or `no debug all`) to stop active debugs and then `no debug condition all` to clear remaining condition filters.',
           ],
           sequence: [
@@ -327,6 +327,7 @@ export const networkAssuranceTroubleshootingTopic: Topic = {
               ['`terminal monitor`', 'Mirrors logs/debugs to current VTY/SSH session', 'Displays filtered output without enabling console logging'],
               ['`debug condition interface <intf>`', 'Restricts all active debugs to one interface', 'Prevents global multi-interface debug floods'],
               ['`debug condition vrf <name>`', 'Restricts active debugs to one VRF instance', 'Isolates multi-tenant protocol troubleshooting'],
+              ['`debug condition username <user>`', 'Filters debugs to one authenticated session/user', 'Implicit `OR` within same type; implicit `AND` across different types'],
               ['`no debug condition interface <intf>`', 'Removes only that interface condition', 'Cleans up one filter without stopping other active debugs'],
               ['`undebug all` (`no debug all`)', 'Disables all active debug flags immediately', 'Stops debug output; condition filters still remain active'],
               ['`no debug condition all`', 'Removes all conditional debug filters', 'Run after `undebug all` to clear leftover filters cleanly'],
@@ -338,7 +339,8 @@ export const networkAssuranceTroubleshootingTopic: Topic = {
             body: 'Use `no debug condition interface <intf>` when you need to clear a specific conditional filter without interrupting other active global debugs; when shutting down all debugging, run `undebug all` first and then `no debug condition all` so removing filters cannot unleash an unfiltered debug flood.',
           },
           keyTakeaways: [
-            'Pair `no logging console` and `logging buffered` with `debug condition {interface | vrf | ip}` to troubleshoot live routers without CPU starvation.',
+            'Pair `no logging console` and `logging buffered` with `debug condition {interface | vrf | ip | username}` to troubleshoot live routers without CPU starvation.',
+            'IOS-XE combines identical `debug condition` types with implicit `OR` and different condition types with implicit `AND`.',
             '`terminal monitor` routes debug output to your current VTY session without altering global console safety.',
             'Use `no debug condition interface <intf>` to clear one filter selectively, and run `undebug all` followed by `no debug condition all` when finished.',
           ],
@@ -383,7 +385,8 @@ export const networkAssuranceTroubleshootingTopic: Topic = {
             'Choose the right IP SLA probe type—ICMP echo, UDP jitter, TCP connect, DNS, or HTTP—to match the path or application SLA metric.',
           content: [
             'Cisco IOS-XE IP Service Level Agreements (IP SLA) actively transmits synthetic probe traffic on a fixed cadence to measure reachability, latency, packet loss, and application responsiveness end to end. Choosing the right operation type depends on whether you need basic Layer 3 reachability or real-time media quality metrics.',
-            'An `icmp-echo` operation sends standard ICMPv4 Echo Requests (Part 1) and works against any reachable IP address, router, or server without responder software. By contrast, a `udp-jitter` operation is purpose-built for VoIP and video assurance: it transmits periodic bursts of `UDP` packets (for example with a G.711 codec payload) to measure packet loss, round-trip delay, directional one-way delay, inter-packet jitter, and Mean Opinion Score (`MOS`).',
+            'An `icmp-echo` operation sends standard ICMPv4 Echo Requests (Part 1) and works against any reachable IP address, router, or server without responder software. By contrast, a `udp-jitter` operation is purpose-built for VoIP and video assurance using `udp-jitter <dest-ip> <dest-port> [codec {g711alaw | g711ulaw | g729a}] [num-packets <n>] [interval <ms>] [control disable]` paired with optional `tos <0-255>`.',
+            'IOS-XE `udp-jitter` defaults to `num-packets 10`, `interval 20` ms, and `tos 0` (`DSCP` `0`). When configured with a VoIP codec profile (`g711alaw`, `g711ulaw`, or `g729a`), IOS-XE computes packet loss, round-trip delay, directional one-way delay, inter-packet jitter, Mean Opinion Score (`MOS`), and Calculated Planning Impairment Factor (`ICPIF`).',
             'When monitoring application-layer availability rather than pure IP forwarding, IP SLA also provides `tcp-connect` (three-way handshake RTT to a specific TCP port), `dns` (hostname resolution latency), `http` (`GET` response time), and `udp-echo`. Use the lightest probe that proves the required service health—typically `icmp-echo` for WAN failover tracking and `udp-jitter` for voice/video SLA compliance.',
           ],
           comparisonTable: {
@@ -391,14 +394,14 @@ export const networkAssuranceTroubleshootingTopic: Topic = {
             rows: [
               ['`icmp-echo`', 'ICMPv4 RTT and reachability (`OK` / `Timeout`)', 'No (any ICMP target)', 'ISP gateway reachability and static/PBR failover'],
               ['`udp-echo`', 'UDP round-trip latency and reachability', 'Yes (`ip sla responder`)', 'Testing UDP forwarding paths when ICMP is filtered'],
-              ['`udp-jitter`', 'Packet loss, RTT, one-way delay, jitter, VoIP `MOS`', 'Yes (`ip sla responder`)', 'Real-time voice/video SLA monitoring and threshold alerts'],
+              ['`udp-jitter`', 'Packet loss, RTT, one-way delay, jitter, `MOS`, `ICPIF` (defaults: `10` pkts, `20` ms, `tos 0`)', 'Yes (`ip sla responder`)', 'Real-time voice/video SLA monitoring and codec-aware threshold alerts'],
               ['`tcp-connect`', 'TCP 3-way handshake setup time', 'No (listening TCP port)', 'Validating remote server socket availability (e.g., HTTPS/443)'],
               ['`dns` / `http`', 'Query resolution or `HTTP GET` completion time', 'No (DNS/Web server)', 'End-to-end application responsiveness verification'],
             ],
           },
           keyTakeaways: [
             '`icmp-echo` requires no peer configuration and suits simple WAN reachability failover.',
-            '`udp-jitter` is engineered specifically to measure packet loss, round-trip delay, and inter-packet jitter for VoIP traffic.',
+            '`udp-jitter` defaults to `num-packets 10`, `interval 20` ms, and `tos 0`, and adds `MOS`/`ICPIF` scoring when a codec (`g711alaw`, `g711ulaw`, `g729a`) is specified.',
             'Application probes (`tcp-connect`, `dns`, `http`) verify transport or Layer 7 service availability beyond IP ping.',
           ],
         },
@@ -408,9 +411,9 @@ export const networkAssuranceTroubleshootingTopic: Topic = {
           summary:
             'Activate probes with ip sla schedule, understand the UDP 1967 control handshake, and tune IOS-XE frequency, timeout, and threshold defaults.',
           content: [
-            'Operations such as `udp-jitter` and `udp-echo` rely on `ip sla responder` enabled globally on the target Cisco IOS-XE router. The responder listens on `UDP` port `1967` for the IP SLA Control Protocol so the sender can dynamically negotiate test ports and session parameters before transmitting probe traffic.',
-            'Upon receiving a probe packet, the responder records precision ingress and egress timestamps inside the response payload. Subtracting the responder’s internal processing time eliminates remote CPU scheduling jitter from the sender’s delay and jitter calculations. Edge ACLs and CoPP policies along the path must permit both `UDP 1967` control traffic and the configured probe port.',
-            'On Cisco IOS-XE, IP SLA operations default to `frequency 60` seconds, `timeout 5000` milliseconds, and `threshold 5000` milliseconds. Defining `ip sla <id>` alone leaves the operation inactive—`show ip sla configuration <id>` reports `Next scheduled start time: Pending trigger` until you run `ip sla schedule <id> life forever start-time now` (or attach an explicit start trigger).',
+            'Operations such as `udp-jitter` and `udp-echo` rely on `ip sla responder` enabled globally on the target Cisco IOS-XE router (verified with `show ip sla responder`). The responder listens on `UDP` port `1967` for the IP SLA Control Protocol so the sender can dynamically negotiate test ports and session parameters before transmitting probe traffic; you can also configure a permanent port listener with `ip sla responder udp-echo ipaddress <ip> port <port>`.',
+            'Upon receiving a probe packet, the responder records precision ingress and egress timestamps inside the response payload. Subtracting the responder’s internal processing time eliminates remote CPU scheduling jitter from the sender’s delay and jitter calculations. Notice two critical traps: omitting the `UDP 1967` handshake via `control disable` causes `udp-jitter` to report jitter as `0`, and measuring directional one-way delay (`SD`/`DS`) requires synchronized `NTP` clocks on both endpoints—without `NTP` sync, one-way delay reports `0`.',
+            'On Cisco IOS-XE, IP SLA operations default to `frequency 60` seconds, `timeout 5000` milliseconds, and `threshold 5000` milliseconds. Defining `ip sla <id>` alone leaves the operation inactive—`show ip sla configuration <id>` reports `Next scheduled start time: Pending trigger` until you run `ip sla schedule <id> life forever start-time now` (or attach an explicit start trigger). Edge ACLs and CoPP policies must permit both `UDP 1967` and the probe port.',
           ],
           sequence: [
             {
@@ -436,9 +439,9 @@ export const networkAssuranceTroubleshootingTopic: Topic = {
             body: 'If `show ip sla configuration` shows `Next scheduled start time: Pending trigger`, the probe is not sending any packets regardless of valid target or port settings. Always run `ip sla schedule <id> life forever start-time now`.',
           },
           keyTakeaways: [
-            'The IP SLA Control Protocol uses `UDP 1967` to coordinate `udp-jitter` and `udp-echo` sessions with `ip sla responder`.',
-            'IOS-XE IP SLA defaults are `frequency 60` s, `timeout 5000` ms, and `threshold 5000` ms.',
-            'Omitting `ip sla schedule <id> life forever start-time now` leaves the operation in `Pending trigger` state with zero probes sent.',
+            'The IP SLA Control Protocol uses `UDP 1967` with `ip sla responder` (`show ip sla responder`, or permanent `ip sla responder udp-echo ipaddress <ip> port <port>`).',
+            'Keep `NTP` clocks synchronized for accurate `SD`/`DS` one-way delay, and avoid `control disable` on `udp-jitter` (which zeroes jitter metrics).',
+            'IOS-XE IP SLA defaults are `frequency 60` s, `timeout 5000` ms, and `threshold 5000` ms; omitting `ip sla schedule` leaves the probe in `Pending trigger`.',
           ],
         },
         {
@@ -770,6 +773,7 @@ export const networkAssuranceTroubleshootingTopic: Topic = {
             'IP Flow Information Export (IPFIX, RFC 7011) standardized NetFlow v9 as an open IETF protocol (`Version 10`, `0x000A`). While both protocols share template-driven parsing, IPFIX simplifies the message header, updates Set IDs, and formalizes vendor extensions and transport options.',
             'The IPFIX Message Header shrinks to `16` bytes by removing `SysUptime` and replacing NetFlow v9’s record `Count` field with total message byte `Length`. `Source ID` is renamed `Observation Domain ID`, `Template Set` uses `Set ID = 2` (rather than `0`), and `Options Template Set` uses `Set ID = 3` (rather than `1`).',
             'IPFIX also adds an Enterprise (`E`) bit to Template Field Specifiers (`E=1` appends a 32-bit Private Enterprise Number so vendors can export custom Information Elements cleanly) and reserves IANA port `4739` over `SCTP`, `TCP`, or `UDP`, whereas Cisco NetFlow v9 commonly defaults to `UDP 2055` or `9995`.',
+            'In Cisco IOS-XE, `IPFIX` export is enabled under `flow exporter <name>` with `export-protocol ipfix` and `transport udp 4739`. Although `RFC 7011` defines `SCTP`, `TCP`, and `UDP` transports, IOS-XE Flexible NetFlow supports only `UDP` for `IPFIX` export; you can also include `option interface-table` and `option exporter-stats` under the exporter so the collector receives `ifIndex`-to-interface-name mappings and exporter packet health via Options Templates (`Set ID = 3`).',
           ],
           headerDiagrams: [
             {
@@ -842,7 +846,7 @@ export const networkAssuranceTroubleshootingTopic: Topic = {
           keyTakeaways: [
             'IPFIX (`Version 10`) trims the header to `16` bytes, replaces `Count` with byte `Length`, and drops `SysUptime`.',
             'IPFIX Template Sets use `Set ID = 2` (Options = `3`), count Data Records in `Sequence Number`, and support `E`-bit Enterprise IDs.',
-            'Standard ports are `UDP 2055` (commonly `9995`) for NetFlow v9 and `4739` (`SCTP`/`UDP`/`TCP`) for IPFIX.',
+            'Configure IOS-XE IPFIX with `export-protocol ipfix`, `transport udp 4739` (IOS-XE supports `UDP` only despite `RFC 7011`), `option interface-table`, and `option exporter-stats`.',
           ],
         },
       ],
@@ -1222,14 +1226,15 @@ export const networkAssuranceTroubleshootingTopic: Topic = {
             'Correlate show ip sla configuration, show ip sla statistics, show track, and show ip route to resolve Pending trigger, Timeout, OverThreshold, and flapping states.',
           content: [
             'When a tracked static route, PBR policy, or HSRP group fails to switch paths—or oscillates continuously—verify the assurance pipeline from bottom to top: probe schedule, probe return code, track state/delay timers, and probe routing.',
-            'First inspect `show ip sla configuration <id>`. Seeing `Next scheduled start time: Pending trigger` proves the probe was defined without `ip sla schedule <id> life forever start-time now`, so zero probes ever leave the router (Part 2). Next check `show ip sla statistics <id>`: `Return code: Timeout` on a `udp-jitter` or `udp-echo` probe typically indicates missing `ip sla responder` on the target router or an ACL/CoPP rule blocking `UDP 1967` or the test port.',
+            'First inspect `show ip sla configuration <id>`. Seeing `Next scheduled start time: Pending trigger` proves the probe was defined without `ip sla schedule <id> life forever start-time now`, so zero probes ever leave the router (Part 2). Next check `show ip sla statistics <id>` and `show ip sla responder` on the target: `Return code: Timeout` on a `udp-jitter` or `udp-echo` probe indicates missing `ip sla responder` or blocked `UDP 1967`/test ports, whereas `udp-jitter` reporting `0` jitter or `0` one-way delay (`SD`/`DS`) points to `control disable` or unsynchronized `NTP` clocks.',
             'Finally inspect `show track <obj>` and `show ip route <target-ip>`. If `show track` shows rapid state changes (`8 changes`) on a public target such as `8.8.8.8`, confirm a `/32` static host route pins the probe out the primary ISP next-hop so withdrawing the primary default route does not redirect the probe over the backup path and trigger infinite oscillation.',
           ],
           comparisonTable: {
             headers: ['Observed Symptom', 'Root Cause', 'Diagnostic Command', 'Remediation'],
             rows: [
               ['`Next scheduled start time: Pending trigger`', 'Missing `ip sla schedule` command', '`show ip sla configuration <id>`', 'Run `ip sla schedule <id> life forever start-time now`'],
-              ['`udp-jitter` shows `Return code: Timeout`', 'No `ip sla responder` or `UDP 1967` blocked', '`show ip sla statistics <id>`', 'Enable `ip sla responder` on target; permit `UDP 1967` + probe port'],
+              ['`udp-jitter` shows `Return code: Timeout`', 'No `ip sla responder` or `UDP 1967` blocked', '`show ip sla statistics <id>` / `show ip sla responder`', 'Enable `ip sla responder` on target; permit `UDP 1967` + probe port'],
+              ['`udp-jitter` reports `0` jitter or `0` `SD`/`DS`', '`control disable` configured or `NTP` clocks out of sync', '`show ip sla configuration` + `show ntp status`', 'Remove `control disable` and synchronize `NTP` on sender and responder'],
               ['Failover happens despite 0% packet loss', '`track ... state` trips on `OverThreshold` RTT', '`show track <obj>`', 'Switch to `track ... reachability` or raise `threshold` / `delay down`'],
               ['Primary route flaps Up/Down continuously', 'Unpinned public probe target reroutes via backup ISP', '`show ip route <probe-ip>`', 'Add `/32` static route pinning probe IP via primary next-hop'],
             ],
@@ -1247,11 +1252,11 @@ export const networkAssuranceTroubleshootingTopic: Topic = {
             'Trace missing NetFlow charts across cache and exporter counters and fix RSPAN VLAN flooding, Layer 3 RSPAN drops, and ERSPAN MTU blackholes.',
           content: [
             'When a NetFlow collector displays empty dashboards, distinguish local flow metering from UDP export delivery. Start with `show flow monitor <name> statistics`: if `Current entries` and `Flows added` stay at `0`, the monitor is not bound to an active interface via `ip flow monitor <name> {input | output}`. If `Flows added` increments normally, inspect `show flow exporter <name> statistics`.',
-            'When `Flows added` grows while the collector receives zero UDP datagrams, check whether the collector lives in a VRF (`destination <ip> vrf MGMT`) or uses an unreachable `source` interface. If UDP packets arrive yet charts remain blank, the collector lacks the NetFlow v9/IPFIX Template Set—configure `template data timeout 60` (Part 3)—or `cache timeout active` remains at the 1800-second default, hiding active long-lived transfers.',
+            'When `Flows added` grows while the collector receives zero UDP datagrams, check whether the collector lives in a VRF (`destination <ip> vrf MGMT`) or uses an unreachable `source` interface, and inspect live entries with `show flow monitor <name> cache`. If UDP packets arrive yet charts remain blank, inspect `show flow exporter <name> templates` to confirm NetFlow v9/IPFIX Template Sets (and `option interface-table` / `exporter-stats`) are transmitting via `template data timeout 60` (Part 3), and verify `cache timeout active` is lowered from the 1800-second default.',
             'For packet mirroring faults, verify `show monitor session <id>` and `show vlan remote-span`. RSPAN stops dead at any Layer 3 router hop—switch to `type erspan-source` for Layer 3 transport (Part 4)—and omitting `remote-span` on even one Layer 2 transit switch turns mirrored unicast frames into campus-wide flooding. On ERSPAN, verify `no shutdown`, matching `erspan-id`, `vrf`, and at least `1550` bytes of path MTU.',
           ],
           keyTakeaways: [
-            'Compare `show flow monitor ... statistics` against `show flow exporter ... statistics` to isolate interface binding vs exporter VRF routing.',
+            'Compare `show flow monitor ... statistics` and `show flow monitor ... cache` against `show flow exporter ... statistics` and `show flow exporter ... templates` to isolate binding, VRF, and template faults.',
             'Blank collector charts with arriving UDP packets usually indicate missing templates (`template data timeout 60`) or 1800s active timeout delays.',
             'Verify `vlan <id>` -> `remote-span` on every RSPAN switch, and check `no shutdown`, `vrf`, and `>= 1550` B path MTU on ERSPAN.',
           ],
@@ -1334,6 +1339,16 @@ export const networkAssuranceTroubleshootingTopic: Topic = {
             'Always check `show debug condition`, use `no logging console` + `logging buffered` + `debug condition`, prefer filtered EPC (`monitor capture`) for transit packets, and clean up with `undebug all` followed by `no debug condition all` (or `no debug condition interface <intf>`).',
           relatedProtocol: 'IOS-XE Debug / EPC',
         },
+        {
+          title: 'Unsynchronized NTP Clocks or control disable Zeroing IP SLA UDP-Jitter Metrics',
+          triggerCondition:
+            'A `udp-jitter` operation runs with `control disable` appended, or the sender and `ip sla responder` lack synchronized `NTP` clocks.',
+          behavior:
+            'With `control disable`, the router skips the `UDP 1967` responder handshake and reports jitter as `0`; without synchronized `NTP` clocks, directional one-way delay (`SD`/`DS`) skews or reports `0` (see Part 2).',
+          remediation:
+            'Remove `control disable` (ensure `ip sla responder` is active via `show ip sla responder`), permit `UDP 1967`, and verify `show ntp status` is synchronized on both endpoints.',
+          relatedProtocol: 'IP SLA UDP-Jitter / NTP',
+        },
       ],
       keyTakeaways: [
         'Trace IP SLA outages sequentially across `show ip sla configuration`, `show ip sla statistics`, `show track`, and `/32` probe pinning routes.',
@@ -1345,18 +1360,27 @@ export const networkAssuranceTroubleshootingTopic: Topic = {
   cliCommands: [
     {
       id: 'ipsla-track-static-cli',
-      title: 'IP SLA ICMP Echo + Object Tracking for Static Route & PBR Failover',
+      title: 'IP SLA ICMP Echo, UDP-Jitter Responder & Tracked Static/PBR Failover',
       mode: 'Global Config',
       syntax:
-        'ip sla <ID>\n icmp-echo <TARGET_IP> source-interface <INTF>\n frequency <SEC>\nip sla schedule <ID> life forever start-time now\ntrack <OBJ> ip sla <ID> reachability\nip route 0.0.0.0 0.0.0.0 <NEXT_HOP> track <OBJ>',
+        'ip sla <ID>\n icmp-echo <TARGET_IP> source-interface <INTF>\n udp-jitter <DEST_IP> <PORT> codec <CODEC> num-packets <N> interval <MS>\nip sla schedule <ID> life forever start-time now\nip sla responder\ntrack <OBJ> ip sla <ID> reachability',
       purpose:
-        'Monitors end-to-end reachability beyond the directly connected WAN link and fails over to a backup static route or PBR fallback upon probe timeout.',
+        'Monitors WAN reachability and VoIP jitter/MOS via IP SLA responder (`UDP 1967`) and fails over static routes or PBR on probe timeout.',
       exampleConfig: `ip sla 10
  icmp-echo 198.51.100.254 source-interface GigabitEthernet1
  threshold 150
  timeout 1000
  frequency 5
 ip sla schedule 10 life forever start-time now
+
+ip sla 20
+ udp-jitter 10.255.10.50 16384 codec g711ulaw num-packets 20 interval 20
+ tos 184
+ frequency 30
+ip sla schedule 20 life forever start-time now
+
+! On remote target router:
+! ip sla responder
 
 track 10 ip sla 10 reachability
  delay down 10 up 15
@@ -1380,7 +1404,11 @@ Latest operation return code: OK
 Latest RTT (millisecs) 4
 Tracked by:
   STATIC-IP-ROUTING 0
-  ROUTE-MAP 0`,
+  ROUTE-MAP 0
+
+R2# show ip sla responder
+IP SLAs Responder is: Enabled
+Number of control message received: 142`,
       annotations: [
         { token: 'ip sla schedule 10 life forever start-time now', explanation: 'Required to start the probe; without it the SLA never runs.' },
         { token: 'reachability', explanation: 'Tracks OK/OverThreshold as Up and Timeout as Down (unlike `state`, which drops on threshold breach).' },
@@ -1390,12 +1418,12 @@ Tracked by:
     },
     {
       id: 'fnf-erspan-cli',
-      title: 'Flexible NetFlow & ERSPAN Capture Configuration',
+      title: 'Flexible NetFlow (v9 / IPFIX) & ERSPAN Capture Configuration',
       mode: 'Global Config',
       syntax:
-        'flow record <REC>\n match ...\n collect ...\nflow exporter <EXP>\n destination <IP>\n export-protocol netflow-v9\nflow monitor <MON>\n record <REC>\n exporter <EXP>',
+        'flow record <REC>\n match ...\n collect ...\nflow exporter <EXP>\n destination <IP> [vrf <VRF>]\n transport udp {2055 | 4739}\n export-protocol {netflow-v9 | ipfix}\n option interface-table\nflow monitor <MON>\n record <REC>\n exporter <EXP>',
       purpose:
-        'Exports custom NetFlow v9 records to an external collector and mirrors traffic over GRE (`0x88BE`) using ERSPAN.',
+        'Exports custom NetFlow v9 or IPFIX (`UDP 4739`) records with Options Templates and mirrors traffic over GRE (`0x88BE`) using ERSPAN.',
       exampleConfig: `flow record FNF_REC_V4
  match ipv4 protocol
  match ipv4 source address
@@ -1410,9 +1438,11 @@ Tracked by:
 flow exporter FNF_EXP_COLLECTOR
  destination 10.255.10.30 vrf MGMT
  source GigabitEthernet0/0
- transport udp 2055
- export-protocol netflow-v9
+ transport udp 4739
+ export-protocol ipfix
  template data timeout 60
+ option interface-table
+ option exporter-stats
 
 flow monitor FNF_MON_EDGE
  exporter FNF_EXP_COLLECTOR
@@ -1426,19 +1456,26 @@ interface GigabitEthernet1
 monitor session 1 type erspan-source
  source interface GigabitEthernet1 both
  destination
-erspan-id 101
-ip address 10.255.10.30
-vrf MGMT
-origin ip address 10.255.10.1
+  erspan-id 101
+  ip address 10.255.10.30
+  vrf MGMT
+  origin ip address 10.255.10.1
  no shutdown`,
       sampleOutput: `R1# show flow monitor FNF_MON_EDGE statistics
 Cache type:                               Normal (Platform cache)
 Cache size:                                10000
 Current entries:                             142
 Flows added:                                4891
-Flows aged:                                 4749`,
+Flows aged:                                 4749
+
+R1# show flow exporter FNF_EXP_COLLECTOR templates
+Flow Exporter FNF_EXP_COLLECTOR:
+  Client: Flow Monitor FNF_MON_EDGE
+  Export Protocol: IPFIX
+  Template ID: 256  Timeout: 60s  Option: interface-table`,
       annotations: [
         { token: 'match / collect', explanation: '`match` defines unique flow key tuples; `collect` adds non-key telemetry counters and timestamps.' },
+        { token: 'export-protocol ipfix', explanation: 'Selects RFC 7011 IPFIX export over `transport udp 4739` (IOS-XE supports UDP only for IPFIX).' },
         { token: 'template data timeout 60', explanation: 'Refreshes NetFlow v9/IPFIX Template Sets every 60s so collectors always decode Data Sets.' },
         { token: 'cache timeout active 60', explanation: 'Forces long-lived flows to export interim statistics every 60 seconds.' },
         { token: 'type erspan-source', explanation: 'Encapsulates mirrored Ethernet frames in GRE (IP proto 47, `0x88BE`) toward `10.255.10.30`.' },

@@ -326,7 +326,8 @@ export const dhcpIpv4Ipv6Topic: Topic = {
           content: [
             'Immediately after the Magic Cookie at byte `240`, DHCPv4 carries extensible configuration parameters as Type-Length-Value (TLV) options defined in RFC 2132. This TLV structure allows DHCPv4 to carry message types, lease timers, routing parameters, DNS resolvers, and relay metadata without altering the fixed header.',
             'Each standard option begins with a 1-byte `Code` (`1`–`254`) and a 1-byte `Length` (`0`–`255`) stating the byte count of the `Value` payload that follows. Only two special options omit `Length` and `Value` and occupy a single byte: Option `0` (`Pad`, for alignment) and Option `255` (`End`, marking the end of valid options before trailing BOOTP padding).',
-            'Option `53` (`DHCP Message Type`) is mandatory in every DHCPv4 message because `op` alone cannot distinguish Discover, Offer, Request, Ack, Nak, Decline, Release, or Inform. Beyond core network parameters like Subnet Mask (`1`), Router (`3`), and DNS (`6`), enterprise deployments use Option `82` for switch snooping context (Part 3) and vendor options such as Option `150` (`TFTP` server list for Cisco IP phones).',
+            'Option `53` (`DHCP Message Type`) is mandatory in every DHCPv4 message because `op` alone cannot distinguish Discover, Offer, Request, Ack, Nak, Decline, Release, or Inform. Beyond core network parameters like Subnet Mask (`1`), Router (`3`), and DNS (`6`), enterprise deployments use Option `82` for switch snooping context (Part 3) and vendor/provisioning options configured in IOS-XE via `option <code> {ip | ascii | hex}`.',
+            'For Zero-Touch Provisioning and endpoint bootstrapping, IOS-XE pools commonly deliver Option `43` (`Vendor-Specific Information`), Option `66` (`TFTP Server Name`), Option `67` (`Bootfile Name`), and Option `150` (`RFC 5859`). Cisco lightweight APs use `option 43 hex f104.<hex-ip>` (or `f108.<ip1><ip2>` for two `WLC` controllers, where `f1` is the sub-type and `04`/`08` is the payload byte count), whereas Cisco IP phones use `option 150 ip <ip1> [ip2]` for a redundant `TFTP` IP list—contrasting with Option `66`, which carries only a single host or `FQDN` string alongside Option `67`’s boot filename.',
           ],
           headerDiagrams: [
             {
@@ -387,14 +388,18 @@ export const dhcpIpv4Ipv6Topic: Topic = {
               ['`1`', 'Subnet Mask', '4 bytes', 'Network mask paired with `yiaddr`; must precede Option `3` if both appear per RFC 2132'],
               ['`3`', 'Router (Default Gateway)', '4 × N bytes', 'Ordered list of default gateway IPv4 addresses on the client’s subnet'],
               ['`6`', 'Domain Name Server', '4 × N bytes', 'Ordered list of DNS resolver IPv4 addresses for the client'],
+              ['`43`', 'Vendor-Specific Information', 'Variable', 'Cisco AP `WLC` discovery via `option 43 hex f104.<hex-ip>` or `f108.<ip1><ip2>`'],
+              ['`66`', 'TFTP Server Name', 'Variable (`ascii`)', 'Single `TFTP` server hostname or `FQDN` used for network booting'],
+              ['`67`', 'Bootfile Name', 'Variable (`ascii`)', 'Path/filename on the `TFTP` server requested during `PXE`/ZTP boot'],
               ['`82`', 'Relay Agent Information', 'Variable', 'Inserted by L2 snooping switches or L3 relays to carry Circuit-ID and Remote-ID sub-options (Part 3)'],
+              ['`150`', 'Cisco TFTP Server List (`RFC 5859`)', '4 × N bytes', 'Ordered IPv4 list (`option 150 ip <ip1> [ip2]`) for Cisco IP phones; unlike Option `66`, supports multiple IPs'],
               ['`255`', 'End', '0 (1 byte total)', 'Marks the termination of all DHCPv4 options inside the packet'],
             ],
           },
           keyTakeaways: [
             'DHCPv4 options begin at byte `240` using 1-byte `Code`, 1-byte `Length`, and variable `Value` TLVs (except 1-byte Pad `0` and End `255`).',
             'Option `53` is required in every DHCPv4 message to distinguish the eight message types within `BOOTREQUEST` and `BOOTREPLY`.',
-            'Options `50`, `51`, and `54` coordinate lease selection and duration, while Options `1`, `3`, `6`, and `82` carry subnet, routing, DNS, and relay metadata.',
+            'Configure custom options with `option <code> {ip | ascii | hex}`: Option `43` (`f104`/`f108`) advertises `WLC` IPs, Options `66`/`67` name a single `TFTP` server and bootfile, and Option `150` supplies redundant `TFTP` IPs.',
           ],
         },
       ],
@@ -535,16 +540,17 @@ export const dhcpIpv4Ipv6Topic: Topic = {
           content: [
             'A Cisco IOS-XE router can operate as a local DHCPv4 server via `ip dhcp pool <name>` with `network <subnet> <mask>`, `default-router <ip>`, `dns-server <ip>`, and `lease <days>`. By default, IOS-XE can lease any host address inside the `network` statement unless statically assigned gateways, printers, and servers are reserved with the global `ip dhcp excluded-address <low-ip> [high-ip]` command.',
             'Before offering an address from a local pool, IOS-XE performs proactive conflict detection by sending ICMP echo requests to the candidate IP (default `2` ping packets with a `500` ms timeout, tuned via `ip dhcp ping packets` and `ip dhcp ping timeout`). If an echo reply arrives—or if a client reports a collision via `DHCPDECLINE`—IOS-XE records the address in its conflict database and skips it for future leases.',
-            'IOS-XE stores detected collisions in the conflict table—viewed with `show ip dhcp conflict` (listing conflicted IPs, detection method `Ping` or `Gratuitous ARP`, and timestamp) and cleared with `clear ip dhcp conflict`. Conversely, to make a WAN or branch IOS-XE interface obtain its own IPv4 address dynamically from an upstream server, configure `ip address dhcp` in interface mode.',
+            'IOS-XE stores detected collisions in the conflict table—viewed with `show ip dhcp conflict` (listing conflicted IPs, detection method `Ping` or `Gratuitous ARP`, and timestamp) and cleared with `clear ip dhcp conflict`. Because `ip dhcp conflict logging` is enabled by default, transient false-positive conflicts accumulate indefinitely until manual clearing or pool exhaustion unless disabled with `no ip dhcp conflict logging` when no conflict database agent is configured.',
+            'Conversely, to make a WAN or branch IOS-XE interface obtain its own IPv4 address dynamically from an upstream server, configure `ip address dhcp` in interface mode. Inspect client leases and trigger manual renewals with `show dhcp lease`, `release dhcp <intf>`, and `renew dhcp <intf>`; by default, the DHCP-learned default route installs with Administrative Distance `254`, tunable via `ip dhcp client default-router distance <ad>`.',
           ],
           comparisonTable: {
             headers: ['IOS-XE Role / Task', 'Key Command', 'Operational Effect'],
             rows: [
               ['Protect static IPs on local server', '`ip dhcp excluded-address <low> [high]`', 'Prevents local `ip dhcp pool` from leasing gateway, server, or printer IPs'],
               ['Define local DHCPv4 scope', '`ip dhcp pool <name>` -> `network`, `default-router`, `dns-server`', 'Configures subnet range and Options `3`, `6`, and `51`'],
-              ['Configure router interface as DHCP client', '`ip address dhcp` (interface mode)', 'Runs DORA on the interface and installs the leased IP and default route'],
-              ['Verify ping / ARP address collisions', '`show ip dhcp conflict`', 'Displays IPs flagged by pre-offer ICMP ping or client `DHCPDECLINE`'],
-              ['Inspect active leases and pool usage', '`show ip dhcp binding` / `show ip dhcp pool`', 'Shows MAC/Client-ID bindings, expiration timers, and pool utilization'],
+              ['Control conflict quarantine', '`ip dhcp conflict logging` (default ON) / `no ip dhcp conflict logging`', 'Records or bypasses persistent `Ping`/`Gratuitous ARP` quarantines in `show ip dhcp conflict`'],
+              ['Configure router interface as DHCP client', '`ip address dhcp` + `ip dhcp client default-router distance <ad>`', 'Runs DORA and installs a default route at AD `254` by default'],
+              ['Manage DHCPv4 client & server state', '`show dhcp lease`, `release`/`renew dhcp <intf>`, `show ip dhcp binding`', 'Inspects client leases/timers or renews WAN DHCP addresses on demand'],
             ],
           },
           callout: {
@@ -554,8 +560,8 @@ export const dhcpIpv4Ipv6Topic: Topic = {
           },
           keyTakeaways: [
             'Use `ip dhcp excluded-address` globally to stop a local IOS-XE DHCP server from leasing static gateway and server IPs.',
-            'IOS-XE sends `2` ICMP pings (`500` ms timeout) before offering an IP and logs collisions or `DHCPDECLINE` events in `show ip dhcp conflict`.',
-            'Configure `ip address dhcp` under an interface to make an IOS-XE router act as a DHCPv4 client.',
+            'IOS-XE sends `2` ICMP pings (`500` ms timeout) before offering an IP and logs collisions in `show ip dhcp conflict` (`no ip dhcp conflict logging` prevents false exhaustion).',
+            'Configure `ip address dhcp` (default route AD `254`, tunable via `ip dhcp client default-router distance`) and manage leases with `show dhcp lease`, `release dhcp`, and `renew dhcp`.',
           ],
         },
       ],
@@ -1481,6 +1487,62 @@ export const dhcpIpv4Ipv6Topic: Topic = {
             'Prefix Delegation requires both a stable CPE `DUID` and an active `/48` or `/56` return route on the ISP Delegating Router.',
           ],
         },
+        {
+          id: 'dhcp-ipv4-ipv6-s5-l3',
+          heading: 'IOS-XE DHCPv6 Server Pools, Local PD Pools & Client Operations',
+          summary:
+            'Configure local IOS-XE Stateful and Prefix-Delegation DHCPv6 server pools, bind pools to interfaces, compare router DHCPv6 vs. SLAAC client modes, and verify bindings.',
+          content: [
+            'In addition to relaying `FF02::1:2` requests to external servers, a Cisco IOS-XE router can act directly as a local `DHCPv6` server for Stateless options, Stateful `IA_NA` host addressing, or `IA_PD` Prefix Delegation. All server policies begin by defining `ipv6 dhcp pool <pool-name>` in global configuration mode.',
+            'For Stateful `IA_NA` host leasing, configure `address prefix <prefix>/64 [lifetime <valid> <pref>]` alongside `dns-server <ipv6>` and `domain-name <domain>` inside `ipv6 dhcp pool <name>`. For ISP-style `IA_PD` delegation, first define an aggregate block using `ipv6 local pool <local-pool> <prefix>/<len> <delegated-len>` (for example `2001:DB8:1000::/40 48`) and reference it inside the DHCPv6 pool with `prefix-delegation pool <local-pool>`.',
+            'Defining `ipv6 dhcp pool` alone never activates the server: you must bind the pool directly to the client-facing or CPE-facing interface using `ipv6 dhcp server <pool-name>`. When serving Stateful `IA_NA` addresses to LAN hosts, also pair `ipv6 nd managed-config-flag` (and `no-autoconfig` on `ipv6 nd prefix` if suppressing SLAAC) so clients know to send `Solicit` messages rather than relying solely on Router Advertisements.',
+            'On an IOS-XE router acting as a client, `ipv6 address dhcp` runs Stateful DHCPv6 (`SARR`) to obtain a `/128` `IA_NA` address, whereas `ipv6 address autoconfig [default]` computes a `/64` SLAAC address from RAs (and installs a default route if `default` is specified). Audit local server state and delegations with `show ipv6 dhcp pool`, `show ipv6 dhcp binding`, `show ipv6 dhcp conflict`, `show ipv6 dhcp interface`, and `show ipv6 local pool`.',
+          ],
+          comparisonTable: {
+            headers: [
+              'IOS-XE Role / Feature',
+              'Configuration Syntax',
+              'Operational Behavior & Verification',
+            ],
+            rows: [
+              [
+                'Stateful `IA_NA` Pool',
+                '`ipv6 dhcp pool <p>` -> `address prefix <p>/64 lifetime <v> <p>`, `dns-server`, `domain-name`',
+                'Leases `/128` addresses from `<prefix>/64`; audit via `show ipv6 dhcp binding`',
+              ],
+              [
+                'Local `IA_PD` Pool',
+                '`ipv6 local pool <lp> <pfx>/<len> <sublen>` + `prefix-delegation pool <lp>`',
+                'Carves `/48` or `/56` delegations; inspect utilization via `show ipv6 local pool`',
+              ],
+              [
+                'Mandatory Interface Binding',
+                '`interface <intf>` -> `ipv6 dhcp server <p>` (+ `ipv6 nd managed-config-flag`)',
+                'Required to answer `Solicit` on the link; verify with `show ipv6 dhcp interface`',
+              ],
+              [
+                'Router Client `DHCPv6` vs. SLAAC',
+                '`ipv6 address dhcp` vs. `ipv6 address autoconfig [default]`',
+                '`dhcp` acquires `/128` `IA_NA`; `autoconfig` builds `/64` SLAAC + optional default route',
+              ],
+              [
+                'Server Diagnostics',
+                '`show ipv6 dhcp pool`, `show ipv6 dhcp binding`, `show ipv6 dhcp conflict`',
+                'Tracks active `IA_NA`/`IA_PD` leases, `DUID`s, and DAD-detected collisions',
+              ],
+            ],
+          },
+          callout: {
+            type: 'exam-trap',
+            title: 'Unbound ipv6 dhcp pool Silently Ignores Client Solicit Messages',
+            body: 'Unlike `ip dhcp pool` for IPv4—which automatically serves any matching connected interface subnet—an `ipv6 dhcp pool` remains completely inactive until explicitly attached to an interface with `ipv6 dhcp server <pool-name>`.',
+          },
+          keyTakeaways: [
+            'Always bind `ipv6 dhcp server <pool-name>` under the interface; an unbound `ipv6 dhcp pool` never answers `DHCPv6` `Solicit` packets.',
+            'Combine `ipv6 local pool <name> <prefix>/<len> <delegated-len>` with `prefix-delegation pool <name>` inside `ipv6 dhcp pool` to serve `IA_PD` blocks.',
+            'Verify local server operation with `show ipv6 dhcp pool`, `show ipv6 dhcp binding`, `show ipv6 dhcp conflict`, `show ipv6 dhcp interface`, and `show ipv6 local pool`.',
+          ],
+        },
       ],
       keyTakeaways: [
         'DHCPv6 relays wrap client `FF02::1:2` packets inside `Option 9` (`RELAY_MSG`) of a 34-byte `Relay-Forw` header (`12`) and receive responses in `Relay-Repl` (`13`).',
@@ -1505,7 +1567,7 @@ export const dhcpIpv4Ipv6Topic: Topic = {
             'Diagnose DHCPv4 failures across Layer 2 snooping trust, ip helper-address VRF routing, pool exclusions, and ICMP ping conflict detection.',
           content: [
             'When IPv4 endpoints stall in `169.254.0.0/16` (`APIPA`) or fail to receive offers, start at the first-hop relay rather than the central server. Verify `ip helper-address` (`global` or `vrf <name>`) and `giaddr` eligibility with `show ip interface <intf>`, then immediately check `show ip dhcp relay information trusted-sources` whenever Layer 2 switches run `ip dhcp snooping` (Part 3).',
-            'If relayed requests reach the server—or if the router itself acts as the local DHCPv4 server—inspect `show ip dhcp pool` for exhausted scopes and `show ip dhcp binding` for unexpected bindings. When clients complain of duplicate IP warnings or intermittent drops, run `show ip dhcp conflict` to check whether static devices collided with unassigned pool addresses and caused `Ping` or `Gratuitous ARP` conflict quarantines (Part 2).',
+            'If relayed requests reach the server—or if the router itself acts as the local DHCPv4 server—inspect `show ip dhcp pool` for exhausted scopes and `show ip dhcp binding` for unexpected bindings. When clients complain of duplicate IP warnings or intermittent drops, run `show ip dhcp conflict` to check whether static devices collided with unassigned pool addresses (or disable `no ip dhcp conflict logging` if false conflicts exhaust pools), and verify Option `43` hex encoding (`f104`/`f108`) or Option `150` vs. `66` provisioning for APs and IP phones (Parts 1–2).',
             'For live packet verification on a router acting as local server or relay, pair conditional interface/IP debugging with `debug ip dhcp server packet` and `debug ip dhcp server events` to observe incoming `xid`, `giaddr`, Option `82`, and `DHCPNAK` or `DHCPDECLINE` rejections.',
           ],
           sequence: [
@@ -1555,7 +1617,7 @@ export const dhcpIpv4Ipv6Topic: Topic = {
           content: [
             'Most IPv6 addressing tickets stem from misaligned Router Advertisement flags or missing RA visibility (Part 4). Start with `show ipv6 interface <intf>` to confirm the interface reports the exact `M`/`O` status expected (`Hosts use DHCP to obtain routable addresses` for `M=1` or `other configuration` for `O=1`) and verify the advertised prefix’s `Autonomous` (`A`) flag.',
             'If hosts obtain Stateful `/128` DHCPv6 addresses yet cannot reach off-subnet destinations, verify that RAs are not suppressed (`no ipv6 nd ra suppress`) so hosts learn the router’s `FE80::` default gateway. If hosts hold both a SLAAC address and a Stateful DHCPv6 address, add `no-autoconfig` to `ipv6 nd prefix`. Also verify First-Hop Security (`RA Guard` and `DHCPv6 Guard`) policies on access switches when packets vanish on L2 trunks.',
-            'For relay and Prefix Delegation issues (Part 5), inspect `show ipv6 interface <intf>` for `DHCPv6 relay destination` (confirming an egress interface for link-local or multicast targets), verify `show ipv6 general-prefix` on the CPE for delegated `IA_PD` blocks, and confirm on the ISP Delegating Router via `show ipv6 route` that a route for the delegated `/48` or `/56` points to the CPE.',
+            'For relay, local DHCPv6 server, and Prefix Delegation issues (Part 5), inspect `show ipv6 interface <intf>` for `DHCPv6 relay destination` (confirming an egress interface for link-local or multicast targets) and check `show ipv6 dhcp interface` to verify an `ipv6 dhcp pool` is explicitly bound with `ipv6 dhcp server <pool>`. Audit `show ipv6 dhcp pool`, `show ipv6 local pool`, `show ipv6 general-prefix` on the CPE, and `show ipv6 route` on the ISP Delegating Router for the delegated `/48` or `/56` return route. Also verify Option `43` (`f104`/`f108`) and Option `150` parameters when dual-stack IP phones or APs fail provisioning.',
           ],
           sequence: [
             {
@@ -1599,14 +1661,14 @@ export const dhcpIpv4Ipv6Topic: Topic = {
       ],
       edgeCases: [
         {
-          title: 'Omitted ip dhcp excluded-address Causes Lease Collisions',
+          title: 'Omitted ip dhcp excluded-address, Conflict Logging, or Option 43/150 Errors',
           triggerCondition:
-            'A local IOS-XE DHCPv4 pool (`ip dhcp pool`) overlaps statically addressed gateways, servers, or printers without matching `ip dhcp excluded-address` statements.',
+            'A local IOS-XE DHCPv4 pool (`ip dhcp pool`) overlaps static IPs without `ip dhcp excluded-address`, `ip dhcp conflict logging` quarantines false conflicts, or Option `43` hex / Option `150` is misformatted.',
           behavior:
-            'Before offering a lease, the server’s pre-offer ICMP echo probes detect active static devices (or clients send `DHCPDECLINE` after ARP checks), quarantining those IPs and shrinking available pool capacity (see Part 2).',
+            'Pre-offer ICMP echo probes detect static hosts and quarantine addresses until pools exhaust, while malformed `option 43 hex f104...` lengths or using Option `66` instead of `150` breaks Cisco AP `WLC` discovery and redundant IP phone `TFTP` lookups (see Parts 1–2).',
           remediation:
-            'Configure `ip dhcp excluded-address <low-ip> [high-ip]` globally for all static infrastructure IPs, inspect `show ip dhcp conflict`, and clear resolved entries with `clear ip dhcp conflict`.',
-          relatedProtocol: 'DHCPv4 Server / Conflict Detection (Part 2)',
+            'Configure `ip dhcp excluded-address <low-ip> [high-ip]`, inspect and clear `show ip dhcp conflict` (or set `no ip dhcp conflict logging` when no DB agent exists), and validate `option 43 hex` (`f104`/`f108`) and `option 150 ip` entries.',
+          relatedProtocol: 'DHCPv4 Server / Options & Conflicts (Parts 1–2)',
         },
         {
           title: 'Option 82 Insertion With giaddr = 0.0.0.0 Silent Drop',
@@ -1766,6 +1828,45 @@ IPv6 Prefix ISP_DELEGATED, acquired via DHCP PD
       annotations: [
         { token: 'ipv6 dhcp client pd ISP_DELEGATED', explanation: 'Requests an `IA_PD` block via DHCPv6 on the WAN port and stores it as `ISP_DELEGATED`.' },
         { token: 'ISP_DELEGATED ::1:0:0:0:1/64', explanation: 'Combines the delegated `/48` prefix with subnet ID `1` and host `::1` to assign `2001:DB8:ABCD:1::1/64`.' },
+      ],
+    },
+    {
+      id: 'dhcpv4-options-dhcpv6-server-cli',
+      title: 'IOS-XE DHCPv4 Options (43/66/67/150) & Local DHCPv6 Server',
+      mode: 'Global Config',
+      syntax:
+        'option <code> {ip | ascii | hex} <VALUE>\nno ip dhcp conflict logging\nipv6 local pool <LOCAL_POOL> <PFX>/<LEN> <DELEGATED_LEN>\nipv6 dhcp pool <POOL>\ninterface <INTF>\n ipv6 dhcp server <POOL>',
+      purpose:
+        'Configures AP WLC Option 43, TFTP Option 150/66/67, conflict logging control, and local IOS-XE Stateful/PD DHCPv6 server pools.',
+      exampleConfig: `no ip dhcp conflict logging
+ip dhcp excluded-address 10.10.20.1 10.10.20.10
+ip dhcp pool VOICE_AP_POOL
+ network 10.10.20.0 255.255.255.0
+ default-router 10.10.20.1
+ option 43 hex f104.0aff.140a
+ option 150 ip 10.255.20.10 10.255.20.11
+
+ipv6 local pool ISP_PD_POOL 2001:DB8:1000::/40 48
+ipv6 dhcp pool LAN_V6_POOL
+ address prefix 2001:DB8:10:30::/64 lifetime 86400 43200
+ prefix-delegation pool ISP_PD_POOL
+ dns-server 2001:DB8:255:20::53
+ domain-name corp.internal
+
+interface GigabitEthernet1.30
+ ipv6 address 2001:DB8:10:30::1/64
+ ipv6 nd managed-config-flag
+ ipv6 nd prefix 2001:DB8:10:30::/64 infinite infinite no-autoconfig
+ ipv6 dhcp server LAN_V6_POOL`,
+      sampleOutput: `R1# show ipv6 dhcp interface
+GigabitEthernet1.30 is in server mode
+  Using pool: LAN_V6_POOL
+  Preference value: 0`,
+      annotations: [
+        { token: 'option 43 hex f104.0aff.140a', explanation: 'Encodes Cisco sub-type `f1`, length `04` bytes, and WLC IP `10.255.20.10` in hex.' },
+        { token: 'option 150 ip', explanation: 'Supplies a list of TFTP server IPv4 addresses for Cisco IP phones (unlike Option 66 single host/FQDN).' },
+        { token: 'ipv6 local pool', explanation: 'Defines the aggregate IPv6 block carved into `/48` prefix delegations by `prefix-delegation pool`.' },
+        { token: 'ipv6 dhcp server LAN_V6_POOL', explanation: 'Mandatory interface binding; without it, `ipv6 dhcp pool` ignores client `Solicit` packets.' },
       ],
     },
   ],

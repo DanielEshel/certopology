@@ -1183,6 +1183,79 @@ export const dmvpnArchitectureTopic: Topic = {
             'With FVRF enabled, the Hub can safely advertise `0.0.0.0/0` across `Tunnel0` without risking recursive routing.',
           ],
         },
+        {
+          id: 'dmvpn-architecture-s6-l5',
+          heading: 'IKEv1 & IKEv2 Profile Configuration, shared Keyword & Crypto SA States',
+          summary:
+            'Configure IKEv1 and IKEv2 DMVPN crypto profiles, bind multi-tunnel interfaces safely with shared, and diagnose SA states in show crypto commands.',
+          content: [
+            'IKEv1 DMVPN builds Phase 1 with `crypto isakmp policy <pri>`, where five `HAGLE` attributes (`Hash`, `Authentication`, DH `Group`, `Lifetime`, and `Encryption`) govern negotiation: `Hash`, `Authentication`, DH `Group`, and `Encryption` must match identically, while `Lifetime` negotiates the lower value. Wildcard peer authentication uses `crypto isakmp key <key> address 0.0.0.0`. For Phase 2, `crypto ipsec transform-set <ts> esp-aes 256 esp-sha256-hmac` defines the cipher suite and requires `mode transport` (omitting it defaults to `mode tunnel`), then `crypto ipsec profile <prof>` binds `set transform-set <ts>`.',
+            'IKEv2 separates negotiation into modular blocks starting with `crypto ikev2 proposal` (`encryption`, `integrity`, `group`) referenced by `crypto ikev2 policy` (`match fvrf <vrf|any>` and `proposal`). Pre-shared authentication uses `crypto ikev2 keyring` with `peer ALL`, `address 0.0.0.0 0.0.0.0`, and `pre-shared-key`, while `crypto ikev2 profile` adds `match fvrf <vrf|any>`, `match identity remote address 0.0.0.0`, `authentication remote/local pre-share`, and `keyring local`. Finally, `crypto ipsec profile` links `set transform-set` with `set ikev2-profile`.',
+            'When multiple `Tunnel` interfaces share one physical `tunnel source` interface (such as dual-cloud DMVPN on a single WAN link), attach `tunnel protection ipsec profile <name> shared` on every participating tunnel. Using `shared` requires `tunnel source` to specify an interface name rather than an IP address and mandates the identical IPsec profile name with `shared` on all tunnels. Omitting `shared` causes Security Association Database (`SADB`) collisions where one tunnel overwrites the sibling tunnel’s SAs, triggering continuous tunnel flapping.',
+            'Verify IKEv1 Phase 1 with `show crypto isakmp sa`: `QM_IDLE` indicates a healthy completed SA, `MM_NO_STATE` points to unreachable peers, blocked UDP `500`, or `HAGLE` parameter mismatches, `MM_SA_SETUP` and `MM_ACTIVE` reflect transitional states, and `MM_KEY_EXCH` signals a `PSK` or DH exchange failure. For IKEv2, `show crypto ikev2 sa [detailed]` displays `READY` when Phase 1 succeeds, `IN-NEG` when stalled during `IKE_SA_INIT` or `IKE_AUTH`, or `DELETE` during teardown. Run `show crypto session` for an immediate `UP-ACTIVE` versus `DOWN` control-plane summary.',
+            'Once Phase 1 is up, `show crypto ipsec sa` verifies data-plane ESP forwarding per peer SPI. Healthy tunnels show incrementing `#pkts encaps` and `#pkts decaps`, zero `#send errors`, an active `current outbound spi`, and `Status: ACTIVE`. Check `in use settings ={Transport, }` (confirming `mode transport` rather than `Tunnel`) and `UDP-Encaps` port `4500` whenever NAT-T is active.',
+          ],
+          comparisonTable: {
+            headers: [
+              'Verification Command & State',
+              'Protocol & Phase',
+              'Operational Meaning & Root Cause',
+            ],
+            rows: [
+              [
+                '`show crypto isakmp sa` -> `MM_NO_STATE`',
+                'IKEv1 Phase 1',
+                'No peer reachability, UDP `500` blocked, FVRF mismatch, or `HAGLE` proposal mismatch',
+              ],
+              [
+                '`show crypto isakmp sa` -> `MM_SA_SETUP` / `MM_ACTIVE`',
+                'IKEv1 Phase 1',
+                'Transitional Main Mode setup or active negotiation awaiting completion',
+              ],
+              [
+                '`show crypto isakmp sa` -> `MM_KEY_EXCH`',
+                'IKEv1 Phase 1',
+                'Diffie-Hellman exchange or pre-shared key (`PSK`) authentication mismatch',
+              ],
+              [
+                '`show crypto isakmp sa` -> `QM_IDLE`',
+                'IKEv1 Phase 1',
+                'Healthy completed IKEv1 SA supporting Quick Mode Phase 2 tunnels',
+              ],
+              [
+                '`show crypto ikev2 sa` -> `IN-NEG` / `DELETE`',
+                'IKEv2 Phase 1',
+                'Stalled in `IKE_SA_INIT` or `IKE_AUTH` (`proposal`, `match fvrf`, identity, or `PSK` mismatch) or tearing down',
+              ],
+              [
+                '`show crypto ikev2 sa` -> `READY`',
+                'IKEv2 Phase 1',
+                'Healthy completed IKEv2 SA (corresponds to `UP-ACTIVE` in `show crypto session`)',
+              ],
+              [
+                '`show crypto session` -> `UP-ACTIVE` vs. `DOWN`',
+                'IKEv1 / IKEv2 Session',
+                'Combined IKE + IPsec operational state (`DOWN` indicates Phase 1 or Phase 2 failed)',
+              ],
+              [
+                '`show crypto ipsec sa` -> `in use settings` / counters',
+                'IPsec Phase 2 (ESP)',
+                '`Status: ACTIVE`, `current outbound spi`, `#pkts encaps`/`#pkts decaps`, `#send errors`, `{Transport, }` vs. `{Tunnel, }`, and `UDP-Encaps` port `4500`',
+              ],
+            ],
+          },
+          callout: {
+            type: 'exam-trap',
+            title: 'Dual-Cloud DMVPN Requires Interface tunnel source and shared',
+            body: 'When two DMVPN tunnels share one physical WAN interface, configuring `tunnel protection ipsec profile <name>` without `shared` causes `SADB` collisions and flapping. Both tunnels must reference the physical interface name (`tunnel source GigabitEthernet0/0`) and the identical IPsec profile with `shared`.',
+          },
+          keyTakeaways: [
+            'IKEv1 `HAGLE` attributes (`Hash`, `Auth`, DH `Group`, `Encryption`) must match identically while `Lifetime` takes the lower value; `mode transport` must be configured explicitly in `transform-set`.',
+            'IKEv2 binds `proposal` -> `policy` (`match fvrf`) and `keyring` -> `profile` (`match fvrf`, `match identity`, `authentication`) inside `crypto ipsec profile`.',
+            'Add `shared` to `tunnel protection ipsec profile <name> shared` whenever multiple tunnels share a physical `tunnel source` interface name.',
+            'Healthy tunnels display `QM_IDLE` (IKEv1), `READY` (IKEv2), `UP-ACTIVE` (`show crypto session`), and incrementing `#pkts encaps`/`decaps` with `{Transport, }` in `show crypto ipsec sa`.',
+          ],
+        },
       ],
       keyTakeaways: [
         '`tunnel protection ipsec profile <name>` dynamically negotiates IKEv1/IKEv2 and ESP (`Protocol 50` or NAT-T UDP `4500`) SAs per NHRP peer.',
@@ -1206,7 +1279,7 @@ export const dmvpnArchitectureTopic: Topic = {
             'Isolate faults bottom-up across underlay reachability, IKE/IPsec SAs, NHRP cache flags, overlay RIB shortcuts, and data-plane Path MTU.',
           content: [
             'Effective DMVPN troubleshooting validates one plane at a time from the physical wire upward. Start by testing underlay NBMA connectivity (`ping vrf WAN_UNDERLAY <hub-nbma>`) and confirming firewalls permit UDP `500`, UDP `4500` (NAT-T), and IP Protocol `50` (ESP) (Parts 1 and 6).',
-            'Next, inspect `show dmvpn` alongside `show crypto ikev2 sa` (or `show crypto isakmp sa`) and `show crypto ipsec sa`. In `show dmvpn`, State `IKE` or `NHRP` pinpoints the exact stalled phase: `IKE` indicates Phase 1/2 IPsec negotiation failed before NHRP could register, while `NHRP` indicates IPsec succeeded yet NHRP Registration (`type 3`) or Resolution (`type 1`) did not complete (Parts 3 and 6).',
+            'Next, inspect `show dmvpn` alongside `show crypto ikev2 sa` (or `show crypto isakmp sa`) and `show crypto ipsec sa`. In `show dmvpn`, State `IKE` or `NHRP` pinpoints the exact stalled phase: `IKE` indicates Phase 1/2 IPsec negotiation failed before NHRP could register, while `NHRP` indicates IPsec succeeded yet NHRP Registration (`type 3`) or Resolution (`type 1`) did not complete (Parts 3 and 6). For `IKE` stalls, check `MM_NO_STATE` or `IN-NEG` (`HAGLE`, `proposal`, or `match fvrf` mismatch), `MM_KEY_EXCH` (`PSK` failure), and `in use settings` (`Transport` vs. `Tunnel`).',
             'Once `show dmvpn` reports `UP`, inspect `show ip nhrp` and `show ip route` to verify routing adjacencies and Phase 3 shortcuts (Parts 4 and 5). A healthy spoke-to-spoke Phase 3 shortcut displays `Attrb D` in `show dmvpn`, `Flags: router rib nho` in `show ip nhrp`, and a `%`-marked NHRP override route in `show ip route`, followed by clean end-to-end `ping <spoke-lan> size 1400 df-bit` and `traceroute` bypassing the Hub.',
           ],
           sequence: [
@@ -1216,7 +1289,7 @@ export const dmvpnArchitectureTopic: Topic = {
             },
             {
               label: '2. Verify IKE & IPsec SAs',
-              detail: 'Run `show crypto ikev2 sa` (or `show crypto session`) and `show crypto ipsec sa` to verify `UP-ACTIVE` state and incrementing `pkts encaps`/`decaps`.',
+              detail: 'Run `show crypto isakmp sa` (`QM_IDLE`), `show crypto ikev2 sa` (`READY`), or `show crypto session` (`UP-ACTIVE`) and `show crypto ipsec sa` (`#pkts encaps`/`decaps`, `{Transport, }`).',
             },
             {
               label: '3. Inspect show dmvpn & show ip nhrp',
@@ -1256,7 +1329,7 @@ export const dmvpnArchitectureTopic: Topic = {
           content: [
             'Four recurring fault signatures dominate ENARSI DMVPN troubleshooting scenarios. First, when spoke-to-spoke pings succeed yet `traceroute` proves traffic stays pinned through the Hub and spoke `show dmvpn` lists only the static `S` Hub entry, inspect NHRP signaling: missing `ip nhrp shortcut` on the spoke, missing `ip nhrp redirect` on the Hub, active `ip redirects`, or Phase 2 Hub summarization/`next-hop-self` prevents dynamic spoke tunnels (Part 4).',
             'Second, when `Tunnel0` flaps every `60` seconds with `%TUN-5-RECURDOWN: Tunnel0 temporarily disabled due to recursive routing`, the overlay routing table is advertising a route (such as `0.0.0.0/0`) covering the Hub NBMA IP through `Tunnel0` itself. Moving the physical WAN link into an FVRF and binding `tunnel vrf` on `Tunnel0` fixes the recursion immediately (Part 6).',
-            'Third, when `show dmvpn` is `UP` yet EIGRP or OSPF adjacencies never form or miss remote spoke prefixes, check Hub `ip nhrp map multicast dynamic`, Hub `no ip split-horizon eigrp`, OSPF network type (`point-to-point` default supports only one spoke), and spoke `ip ospf priority 0` in `broadcast` mode (Parts 3 and 5). Fourth, when small pings pass while TCP sessions or OSPF DBD exchanges hang, verify `ip mtu 1400` and `ip tcp adjust-mss 1360` (Part 6).',
+            'Third, when `show dmvpn` is `UP` yet EIGRP or OSPF adjacencies never form or miss remote spoke prefixes, check Hub `ip nhrp map multicast dynamic`, Hub `no ip split-horizon eigrp`, OSPF network type (`point-to-point` default supports only one spoke), and spoke `ip ospf priority 0` in `broadcast` mode (Parts 3 and 5). Fourth, when small pings pass while TCP sessions or OSPF DBD exchanges hang, verify `ip mtu 1400` and `ip tcp adjust-mss 1360`, and verify IKEv1 `HAGLE`, IKEv2 `match fvrf`/`PSK`, `mode transport`, and `shared` whenever `show dmvpn` stalls in `IKE` or flaps between dual-cloud tunnels (Part 6).',
           ],
           callout: {
             type: 'best-practice',
@@ -1333,6 +1406,16 @@ export const dmvpnArchitectureTopic: Topic = {
           remediation:
             'Configure `ip mtu 1400` and `ip tcp adjust-mss 1360` on every Hub and Spoke `Tunnel0` (`1392`/`1352` on `1492`-byte PPPoE links), optionally adding `tunnel path-mtu-discovery`.',
           relatedProtocol: 'IPsec / MTU (Parts 2 & 6)',
+        },
+        {
+          title: 'IKEv1/IKEv2 SA Negotiation Mismatches, mode transport Conflict, or Omitted shared Keyword',
+          triggerCondition:
+            'Peers mismatch IKEv1 `HAGLE` attributes, IKEv2 `proposal` / `match fvrf` / `PSK`, omit `mode transport` (defaulting to `mode tunnel`), or share one physical `tunnel source` across multiple tunnels without `shared`.',
+          behavior:
+            'IKEv1 stalls in `MM_NO_STATE` (`HAGLE` or reachability) or `MM_KEY_EXCH` (`PSK`/DH), while IKEv2 stalls in `IN-NEG`. Omitting `mode transport` fails Phase 2 or adds a redundant 20-byte IP header (`in use settings ={Tunnel, }`), and omitting `shared` causes `SADB` collisions and tunnel flapping (see Part 6).',
+          remediation:
+            'Match IKEv1 `HAGLE` and IKEv2 `proposal`/`match fvrf`/`PSK` symmetrically, configure `mode transport` in `crypto ipsec transform-set`, and append `shared` on all tunnels sharing an interface-based `tunnel source`.',
+          relatedProtocol: 'IKEv1 / IKEv2 / IPsec (Part 6)',
         },
       ],
       keyTakeaways: [
@@ -1433,6 +1516,103 @@ D %     10.20.2.0/24 [90/2688000] via 172.16.100.12, 00:02:18, Tunnel0`,
         },
       ],
     },
+    {
+      id: 'cmd-dmvpn-ike-ipsec-verify',
+      title: 'IKEv1/IKEv2 Profiles, shared Keyword & Crypto SA Verification',
+      mode: 'Global Config',
+      syntax: 'crypto ipsec profile <NAME> / tunnel protection ipsec profile <NAME> [shared]',
+      purpose:
+        'Configure IKEv1 and IKEv2 DMVPN encryption with transport mode, FVRF matching, and shared protection for dual-cloud tunnels, then verify Phase 1/2 SA states.',
+      exampleConfig: `! === Option A: IKEv1 (HAGLE + Transport Mode) ===
+crypto isakmp policy 10
+ encr aes 256
+ hash sha256
+ authentication pre-share
+ group 14
+ lifetime 86400
+crypto isakmp key C1sc0DmvpnKey address 0.0.0.0
+!
+crypto ipsec transform-set TS_DMVPN esp-aes 256 esp-sha256-hmac
+ mode transport
+!
+crypto ipsec profile PROF_IKEV1
+ set transform-set TS_DMVPN
+!
+! === Option B: IKEv2 (Proposal, Policy, Keyring, Profile + FVRF) ===
+crypto ikev2 proposal IKEV2_PROP
+ encryption aes-cbc-256
+ integrity sha256
+ group 14
+!
+crypto ikev2 policy IKEV2_POL
+ match fvrf WAN_UNDERLAY
+ proposal IKEV2_PROP
+!
+crypto ikev2 keyring IKEV2_KEYRING
+ peer ALL
+  address 0.0.0.0 0.0.0.0
+  pre-shared-key C1sc0DmvpnKey
+!
+crypto ikev2 profile IKEV2_PROF
+ match fvrf WAN_UNDERLAY
+ match identity remote address 0.0.0.0
+ authentication remote pre-share
+ authentication local pre-share
+ keyring local IKEV2_KEYRING
+!
+crypto ipsec profile DMVPN_PROF
+ set transform-set TS_DMVPN
+ set ikev2-profile IKEV2_PROF
+!
+! === Dual-Cloud Tunnels Sharing One Physical tunnel source ===
+interface Tunnel0
+ tunnel source GigabitEthernet0/0
+ tunnel protection ipsec profile DMVPN_PROF shared
+!
+interface Tunnel1
+ tunnel source GigabitEthernet0/0
+ tunnel protection ipsec profile DMVPN_PROF shared`,
+      sampleOutput: `HUB# show crypto isakmp sa
+IPv4 Crypto ISAKMP SA
+dst             src             state          conn-id status
+203.0.113.1     198.51.100.11   QM_IDLE           1001 ACTIVE
+
+HUB# show crypto ikev2 sa
+ IPv4 Crypto IKEv2  SA
+
+Tunnel-id Local                 Remote                fvrf/ivrf            Status
+1         203.0.113.1/4500      198.51.100.11/4500    WAN_UNDERLAY/none    READY
+      Encr: AES-CBC, keysize: 256, PRF: SHA256, Hash: SHA256, DH Grp:14, Auth sign: PSK
+
+HUB# show crypto ipsec sa interface Tunnel0
+   local  ident (addr/mask/prot/port): (203.0.113.1/255.255.255.255/47/0)
+   remote ident (addr/mask/prot/port): (198.51.100.11/255.255.255.255/47/0)
+    #pkts encaps: 1420, #pkts encrypt: 1420, #pkts decaps: 1418, #pkts decrypt: 1418
+    #send errors 0, #recv errors 0
+     current outbound spi: 0xA3F1092C(2750482732)
+     inbound esp sas:
+      spi: 0x5B221840(1528961088)
+        in use settings ={Transport, UDP-Encaps, }
+        Status: ACTIVE(IDLE)`,
+      annotations: [
+        {
+          token: 'mode transport',
+          explanation: 'Required under crypto ipsec transform-set so ESP encapsulates GRE directly (Protocol 47) without a redundant 20-byte IP header.',
+        },
+        {
+          token: 'match fvrf WAN_UNDERLAY',
+          explanation: 'Matches incoming IKEv2 packets arriving on physical interfaces bound to the Front-Door VRF.',
+        },
+        {
+          token: 'shared',
+          explanation: 'Mandatory on every Tunnel sharing the same physical tunnel source interface name to prevent SADB collisions.',
+        },
+        {
+          token: 'QM_IDLE / READY / {Transport, UDP-Encaps, }',
+          explanation: 'Confirms healthy Phase 1 ISAKMP/IKEv2 SAs and active Phase 2 ESP Transport Mode with NAT-T port 4500.',
+        },
+      ],
+    },
   ],
   interactions: [
     {
@@ -1524,7 +1704,7 @@ D %     10.20.2.0/24 [90/2688000] via 172.16.100.12, 00:02:18, Tunnel0`,
     troubleshootingChallenges: [
       {
         symptom:
-          'SPOKE1 Tunnel0 flaps every 30 seconds with %TUN-5-RECURDOWN: Tunnel0 temporarily disabled due to recursive routing.',
+          'SPOKE1 Tunnel0 flaps every 60 seconds with %TUN-5-RECURDOWN: Tunnel0 temporarily disabled due to recursive routing.',
         rootCause:
           'The overlay routing protocol advertised a route covering HUB NBMA 203.0.113.1 through Tunnel0 without FVRF separation.',
         fix: 'Move Gi1 into vrf WAN_UNDERLAY and configure tunnel vrf WAN_UNDERLAY under Tunnel0.',

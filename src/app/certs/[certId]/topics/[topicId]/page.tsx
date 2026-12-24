@@ -49,8 +49,16 @@ export default async function TopicPage({
     notFound();
   }
 
-  const allTopics = getTopicsForCert(certId);
-  const relatedTopics = getRelatedTopics(certId, topicId);
+  const allTopics = getTopicsForCert(certId).map((t) => ({
+    id: t.id,
+    blueprintCode: t.blueprintCode,
+    title: t.title,
+  }));
+  const relatedTopics = getRelatedTopics(certId, topicId).map((t) => ({
+    id: t.id,
+    blueprintCode: t.blueprintCode,
+    title: t.title,
+  }));
   const domain = cert.domains.find((d) => d.id === topic.domainId);
 
   const rawTab = resolvedSearchParams?.tab;

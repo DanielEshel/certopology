@@ -678,7 +678,7 @@ export const routerSecurityCoppUrpfTopic: Topic = {
           heading: 'Time-Based ACLs & Object-Groups',
           summary: 'Schedule ACL enforcement windows using time-range with NTP sync, and simplify rule sets with network and service object-groups.',
           content: [
-            'Time-based ACLs attach a `time-range <NAME>` schedule to individual extended ACEs (`permit tcp ... eq 22 time-range MAINT_WINDOW`). Inside `time-range` configuration mode, administrators combine `periodic` intervals (such as `weekdays 08:00 to 18:00` or `weekend 02:00 to 06:00`) with optional `absolute start ... end ...` timestamps; an ACE evaluates only while its `time-range` is `active`.',
+            'Time-based ACLs attach a `time-range <NAME>` schedule to individual extended ACEs (`permit tcp ... eq 22 time-range MAINT_WINDOW`). Inside `time-range` configuration mode, administrators combine `periodic` intervals (such as `weekdays 08:00 to 18:00` or `weekend 02:00 to 06:00`) with optional `absolute start ... end ...` timestamps; an ACE evaluates only while its `time-range` is `active`. A `time-range` accepts at most one `absolute` statement and multiple `periodic` statements: multiple `periodic` entries combine with logical `OR`, while `absolute` and `periodic` combine with logical `AND` (`periodic` evaluates only inside the `absolute` window).',
             'Operators verify operational state using `show time-range [<NAME>]` (reporting `active` or `inactive`) and `show access-lists` (displaying `(active)` or `(inactive)` beside each scheduled ACE). Because `time-range` relies on the router’s software clock (`show clock`), authenticated NTP synchronization and accurate `clock timezone` / `clock summer-time` settings are prerequisites for consistent schedule enforcement.',
             'Object-groups reduce ACL sprawl by abstracting address sets into `object-group network <NAME>` (`host`, `<network> <subnet-mask>`, or `range`) and protocol/port sets into `object-group service <NAME>` (`tcp`, `udp`, `tcp-udp`, or `icmp`). An extended ACE then references `permit object-group <SVC> object-group <SRC> object-group <DST>`, allowing one object edit to update dozens of interface or CoPP rules consistently.',
           ],
@@ -840,16 +840,21 @@ export const routerSecurityCoppUrpfTopic: Topic = {
           summary: 'Prioritize critical routing protocols ahead of management and ICMP, size burst headroom, and avoid class-default starvation.',
           content: [
             'MQC evaluates `policy-map` classes top-down and stops at the first matching `class-map`. If `CM_COPP_ICMP` polices ICMP at `128000` bps (`128` kbps) with `exceed-action drop`, incoming router-destined ICMP at `250` kbps transmits up to `128` kbps and drops excess packets directly in `CM_COPP_ICMP` without ever falling through to `class-default`.',
-            'Production policies order classes from most vital to least vital: place critical routing and adjacency protocols first (`BGP` TCP `179`, `OSPF` IP `89`, `EIGRP` IP `88`, `LDP` TCP/UDP `646`, `BFD`, `HSRP`/`VRRP`) with high `cir` rates and generous normal/excess burst (`bc`/`be`) headroom to absorb convergence micro-bursts. Place management (`SSH` `22`, `TACACS+` `49`, `SNMP` `161`, `NTP` `123`) next, followed by monitoring (`ICMP` echo/reply) and explicit undesirable traffic (IP Options, fragments, Telnet) before `class-default`.',
+            'Production policies order classes from most vital to least vital, placing critical routing and adjacency protocols first (`BGP`, `OSPF`, and `EIGRP`, alongside `LDP` `646` and `BFD`) with high `cir` and generous `bc`/`be` burst headroom. Because either `BGP` speaker can initiate the `TCP 179` connection, the routing ACL must include both `permit tcp any any eq bgp` and `permit tcp any eq bgp any`. `OSPF` (`IP` protocol `89`) uses `permit ospf any any`, and `EIGRP` (`IP` protocol `88`) uses `permit eigrp any any`.',
+            'Next, management classes match `SSH` (`TCP 22`: `permit tcp any any eq 22` and `eq 22 any` for outbound return), `HTTPS` (`TCP 443`: `eq 443` for web management and `RESTCONF`), and `SNMP` (`UDP 161` `eq snmp` plus `UDP 162` `eq snmptrap`), alongside `TACACS+` (`49`) and `NTP` (`123`). Monitoring classes follow for `ICMP`, while cleartext `Telnet` (`TCP 23`, `eq telnet`) and `HTTP` (`TCP 80`, `eq www`) belong in an explicit undesirable drop or tightly policed class ahead of `class-default`.',
             'Unmatched control traffic—including `ARP`, `IPv6` `NDP`, or any routing protocol omitted from higher classes—falls into `class-default`. Applying `drop` or a tight policer (such as `police 8000 conform-action transmit exceed-action drop`) to `class-default` allows matched `SSH` sessions in `CM_MGMT` to stay stable while starving unclassified `BGP`, `OSPF`, or `LDP` packets during convergence bursts.',
           ],
           comparisonTable: {
-            headers: ['Priority Tier', 'Typical Protocols Matched', 'Policer Strategy', 'Risk if Omitted or Under-Sized'],
+            headers: ['Protocol / Tier', 'Port / IP Protocol', 'IOS-XE ACL Match Rule', 'Recommended CoPP Treatment'],
             rows: [
-              ['1. Routing & Liveness', '`BGP` (`179`), `OSPF` (`89`), `EIGRP` (`88`), `LDP` (`646`), `BFD`', 'High `cir`, generous `bc`/`be`; `exceed-action transmit` during audit', 'Adjacency flaps or drops during table convergence bursts'],
-              ['2. Management & AAA', '`SSH` (`22`), `TACACS+` (`49`), `RADIUS` (`1812`), `SNMP`, `NTP`', 'Moderate `cir` restricted to management subnets; `exceed-action drop`', 'Admin lockout during DoS floods if unprioritized'],
-              ['3. Monitoring', '`ICMP` Echo, Echo-Reply, Time-Exceeded, Unreachable', 'Low `cir` (`128` kbps) with `exceed-action drop`', 'ICMP floods saturate CPU punt queues'],
-              ['4. Undesirable & `class-default`', 'IP Options, Telnet, plus catch-all `ARP`/`NDP`', 'Drop undesirable explicitly; keep conservative rate on `class-default`', 'Tight `class-default` policer drops `ARP`/`NDP` or omitted protocols'],
+              ['`BGP` (Routing)', '`TCP 179`', '`permit tcp any any eq bgp` and `permit tcp any eq bgp any`', 'High `cir`, generous `bc`/`be`; `exceed-action transmit` in audit'],
+              ['`OSPF` (Routing)', 'IP Protocol `89`', '`permit ospf any any`', 'High `cir` and burst headroom ahead of management'],
+              ['`EIGRP` (Routing)', 'IP Protocol `88`', '`permit eigrp any any`', 'High `cir` and burst headroom ahead of management'],
+              ['`SSH` (Management)', '`TCP 22`', '`permit tcp <mgmt> any eq 22` (plus `eq 22 any` for return)', 'Moderate `cir` scoped to management subnets; `exceed-action drop`'],
+              ['`HTTPS` (Management)', '`TCP 443`', '`permit tcp <mgmt> any eq 443`', 'Moderate `cir` for HTTPS/`RESTCONF`; `exceed-action drop`'],
+              ['`SNMP` (Management)', '`UDP 161` / `UDP 162`', '`permit udp <nms> any eq snmp` and `eq snmptrap`', 'Moderate `cir` scoped to NMS servers; `exceed-action drop`'],
+              ['`Telnet` & `HTTP` (Undesirable)', '`TCP 23` / `TCP 80`', '`permit tcp any any eq telnet` and `permit tcp any any eq www`', 'Explicit drop or strict rate-limit class ahead of `class-default`'],
+              ['`ICMP` & `class-default`', '`ICMP` / `ARP` / `NDP`', '`permit icmp any any echo` / implicit catch-all', 'Low `cir` (`128` kbps) for `ICMP`; conservative rate on `class-default`'],
             ],
           },
           keyTakeaways: [
@@ -1416,6 +1421,13 @@ export const routerSecurityCoppUrpfTopic: Topic = {
           remediation: 'Remove `ebgp-multihop` and configure `ttl-security hops` identically on both peers, and synchronize all routers via authenticated NTP with overlapping `accept-lifetime` intervals.',
           relatedProtocol: 'BGP / OSPF',
         },
+        {
+          title: 'CoPP One-Way BGP Port Match or Unclassified Telnet/HTTP Falling Into class-default',
+          triggerCondition: 'A CoPP routing ACL matches only `permit tcp any any eq bgp` (omitting `eq bgp any`), or the policy omits `Telnet` (`TCP 23`) and `HTTP` (`TCP 80`) from explicit management/drop classes.',
+          behavior: 'Because either peer can initiate `TCP 179`, a one-way `eq bgp` rule sends half of `BGP` traffic into `class-default` where strict policing drops sessions (see Part 4). Meanwhile, unclassified `Telnet` or `HTTP` floods consume `class-default` bandwidth and starve `ARP`, `NDP`, or other unmatched control traffic.',
+          remediation: 'Match both `permit tcp any any eq bgp` and `permit tcp any eq bgp any` in `COPP_ROUTING`, and classify `eq telnet` (`23`) and `eq www` (`80`) explicitly in an undesirable drop or tightly policed class above `class-default`.',
+          relatedProtocol: 'CoPP (Part 4)',
+        },
       ],
     },
   ],
@@ -1427,7 +1439,7 @@ export const routerSecurityCoppUrpfTopic: Topic = {
       syntax:
         'class-map match-any <CLASS>\n match access-group name <ACL>\npolicy-map <PMAP>\n class <CLASS>\n  police <CIR_BPS> <BC> exceed-action drop\ncontrol-plane\n service-policy input <PMAP>',
       purpose:
-        'Protects the IOS-XE control plane by rate-limiting management and ICMP traffic while prioritizing BGP/OSPF.',
+        'Protects the IOS-XE control plane by prioritizing BGP/OSPF/EIGRP, rate-limiting SSH/HTTPS/SNMP and ICMP, and dropping Telnet/HTTP.',
       exampleConfig: `ip access-list extended COPP_ROUTING
  permit tcp any any eq bgp
  permit tcp any eq bgp any
@@ -1436,11 +1448,18 @@ export const routerSecurityCoppUrpfTopic: Topic = {
 
 ip access-list extended COPP_MGMT
  permit tcp 10.255.10.0 0.0.0.255 any eq 22
- permit tcp 10.255.10.0 0.0.0.255 eq 49 any established
+ permit tcp 10.255.10.0 0.0.0.255 eq 22 any established
+ permit tcp 10.255.10.0 0.0.0.255 any eq 443
+ permit udp 10.255.10.0 0.0.0.255 any eq snmp
+ permit udp any eq snmptrap 10.255.10.0 0.0.0.255
 
 ip access-list extended COPP_ICMP
  permit icmp any any echo
  permit icmp any any echo-reply
+
+ip access-list extended COPP_UNDESIRABLE
+ permit tcp any any eq telnet
+ permit tcp any any eq www
 
 class-map match-any CM_COPP_ROUTING
  match access-group name COPP_ROUTING
@@ -1448,16 +1467,20 @@ class-map match-any CM_COPP_MGMT
  match access-group name COPP_MGMT
 class-map match-any CM_COPP_ICMP
  match access-group name COPP_ICMP
+class-map match-any CM_COPP_UNDESIRABLE
+ match access-group name COPP_UNDESIRABLE
 
 policy-map PM_COPP
  class CM_COPP_ROUTING
-police 2000000 64000 conform-action transmit exceed-action transmit
+  police 2000000 64000 conform-action transmit exceed-action transmit
  class CM_COPP_MGMT
-police 1000000 32000 conform-action transmit exceed-action drop
+  police 1000000 32000 conform-action transmit exceed-action drop
  class CM_COPP_ICMP
-police 128000 8000 conform-action transmit exceed-action drop
+  police 128000 8000 conform-action transmit exceed-action drop
+ class CM_COPP_UNDESIRABLE
+  police 8000 1500 conform-action drop exceed-action drop
  class class-default
-police 512000 16000 conform-action transmit exceed-action drop
+  police 512000 16000 conform-action transmit exceed-action drop
 
 control-plane
  service-policy input PM_COPP`,
@@ -1527,10 +1550,10 @@ IP verify source reachable-via RX, allow list URPF_BYPASS_DHCP
         'Configures hitless OSPFv2 SHA-256 neighbor authentication and scheduled administrative ACL filtering.',
       exampleConfig: `key chain OSPF_SHA256
  key 1
-key-string C1sc0OspfKey1!
-cryptographic-algorithm hmac-sha-256
-accept-lifetime 00:00:00 Jan 1 2026 infinite
-send-lifetime 00:00:00 Jan 1 2026 infinite
+  key-string C1sc0OspfKey1!
+  cryptographic-algorithm hmac-sha-256
+  accept-lifetime 00:00:00 Jan 1 2026 infinite
+  send-lifetime 00:00:00 Jan 1 2026 infinite
 
 interface GigabitEthernet3
  ip ospf authentication key-chain OSPF_SHA256
@@ -1547,6 +1570,45 @@ Cryptographic authentication enabled
         { token: 'hmac-sha-256', explanation: 'Selects RFC 5709 HMAC-SHA-256 instead of legacy MD5.' },
         { token: 'ip ospf authentication key-chain', explanation: 'Binds the key chain directly to the OSPF interface (no separate `message-digest` command needed).' },
         { token: 'time-range MAINT_WINDOW', explanation: 'Activates the ACE only during Saturday/Sunday 02:00–06:00 per router NTP clock.' },
+      ],
+    },
+    {
+      id: 'ipv6-acl-timerange-cli',
+      title: 'IPv6 Access List (Explicit ND) & Combined Time-Range Verification',
+      mode: 'Global Config',
+      syntax: 'ipv6 access-list <NAME> / ipv6 traffic-filter <NAME> {in | out} / time-range <NAME>',
+      purpose:
+        'Filter IPv6 ingress traffic with explicit nd-ns/nd-na permits ahead of an explicit deny, and schedule rules using combined absolute and periodic time-ranges.',
+      exampleConfig: `time-range MAINT_WINDOW
+ absolute start 00:00 15 Dec 2026 end 23:59 31 Dec 2026
+ periodic weekend 02:00 to 06:00
+
+ipv6 access-list EDGE_V6_IN
+ permit tcp 2001:DB8:10::/48 any eq 22 time-range MAINT_WINDOW
+ permit tcp any any eq 443
+ permit icmp any any nd-ns
+ permit icmp any any nd-na
+ deny ipv6 any any log
+
+interface GigabitEthernet1
+ ipv6 traffic-filter EDGE_V6_IN in`,
+      sampleOutput: `R1# show time-range MAINT_WINDOW
+time-range entry: MAINT_WINDOW (active)
+   absolute start 00:00 15 Dec 2026 end 23:59 31 Dec 2026
+   periodic weekend 02:00 to 06:00
+   used in: IPv6 ACL entry
+
+R1# show access-lists EDGE_V6_IN
+IPv6 access list EDGE_V6_IN
+    permit tcp 2001:DB8:10::/48 any eq 22 time-range MAINT_WINDOW (active) sequence 10
+    permit tcp any any eq 443 (42 matches) sequence 20
+    permit icmp any any nd-ns (18 matches) sequence 30
+    permit icmp any any nd-na (18 matches) sequence 40
+    deny ipv6 any any log sequence 50`,
+      annotations: [
+        { token: 'absolute + periodic', explanation: 'The single absolute window ANDs with the periodic interval, so SSH is permitted only on weekends 02:00–06:00 inside the December window.' },
+        { token: 'nd-ns / nd-na', explanation: 'Explicit Neighbor Discovery permits prevent the trailing deny ipv6 any any log from breaking IPv6 link resolution.' },
+        { token: 'ipv6 traffic-filter EDGE_V6_IN in', explanation: 'Binds the named IPv6 ACL to the GigabitEthernet1 ingress direction.' },
       ],
     },
   ],
