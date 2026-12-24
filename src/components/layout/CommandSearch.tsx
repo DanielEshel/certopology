@@ -6,6 +6,7 @@ import {
   Activity,
   ArrowRight,
   BookOpen,
+  Bot,
   Compass,
   FileText,
   FlaskConical,
@@ -28,7 +29,7 @@ export interface CommandSearchProps {
 interface SearchResultItem {
   id: string;
   kind: 'cert' | 'topic' | 'section' | 'shortcut';
-  shortcutIcon?: 'overview' | 'weak-areas' | 'quiz' | 'lab';
+  shortcutIcon?: 'overview' | 'weak-areas' | 'quiz' | 'lab' | 'ai';
   title: string;
   subtitle: string;
   href: string;
@@ -72,7 +73,7 @@ const CERT_SHORTCUTS: SearchResultItem[] = [
     kind: 'shortcut',
     shortcutIcon: 'overview',
     title: 'ENARSI Overview',
-    subtitle: '300-410 ENARSI mastery dashboard across 4 domains & 18 topics',
+    subtitle: `300-410 ENARSI mastery dashboard across 4 domains & ${ENARSI_TOPICS.length} topics`,
     href: '/certs/ccnp-enarsi',
     badge: 'ENARSI',
   },
@@ -112,6 +113,15 @@ const CERT_SHORTCUTS: SearchResultItem[] = [
     href: '/certs/ccnp-enarsi/lab-builder',
     badge: 'ENARSI',
   },
+  {
+    id: 'shortcut-ai-interface',
+    kind: 'shortcut',
+    shortcutIcon: 'ai',
+    title: 'AI Interface',
+    subtitle: 'Token-efficient Markdown/JSON lesson endpoints, llms.txt & Template Studio',
+    href: '/ai',
+    badge: 'AI',
+  },
 ];
 
 function renderResultIcon(item: SearchResultItem) {
@@ -119,6 +129,9 @@ function renderResultIcon(item: SearchResultItem) {
     return <Compass className="h-3.5 w-3.5" />;
   }
   if (item.kind === 'shortcut') {
+    if (item.shortcutIcon === 'ai') {
+      return <Bot className="h-3.5 w-3.5" />;
+    }
     if (item.shortcutIcon === 'weak-areas') {
       return <Activity className="h-3.5 w-3.5" />;
     }

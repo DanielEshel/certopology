@@ -6,9 +6,9 @@ export const deviceManagementTopic: Topic = {
   domainId: 'enarsi-d4',
   blueprintCode: '4.1',
   title: 'Device Management: SSH, SNMPv3 & Syslog',
-  subtitle: 'Console/VTY & File Transfer, SSHv2 Binary Framing, SNMPv3 USM & VACM, Syslog RFC 5424, and NTPv4 Authentication',
+  subtitle: 'Console/VTY, HTTP(S) & SCP/FTP, SSHv2 Binary Framing, SNMPv2c & SNMPv3 USM, Syslog RFC 5424, Model-Driven Telemetry, and NTPv4',
   summary:
-    'Securing and operating the Cisco IOS-XE management plane across console/VTY access, SCP and archive rollback, SSHv2 transport and VRF binding, SNMPv3 authPriv/VACM/EngineID, Syslog RFC 5424 severities and discriminators, and NTPv4 hierarchy and symmetric authentication.',
+    'Securing and operating the Cisco IOS-XE management plane across console/VTY access, HTTP(S) and SCP/FTP/TFTP file transfer, archive rollback, SSHv2 transport and VRF binding, SNMPv2c communities and SNMPv3 authPriv/VACM/EngineID, Syslog RFC 5424, Model-Driven Telemetry (YANG/gRPC/gNMI), and NTPv4 authentication.',
   difficulty: 'Intermediate',
   estimatedMinutes: 60,
   protocolTags: ['Services', 'Security'],
@@ -122,6 +122,7 @@ export const deviceManagementTopic: Topic = {
             'Cisco IOS-XE separates interactive CLI sessions across three line types: the local serial console (`line con 0`), the legacy modem auxiliary port (`line aux 0`), and network virtual terminal lines (`line vty 0 15`). Protecting and tuning these lines prevents unauthorized local logins, stale sessions, and interrupted command input.',
             'The console port connects directly to a terminal or out-of-band console server over EIA/TIA-232 serial cabling, remaining reachable even when IP interfaces or routing tables are down. VTY lines terminate IP-based Telnet and SSH sessions across production interfaces or an isolated management VRF such as `Mgmt-intf`.',
             'On IOS-XE, default line `exec-timeout` is `10` minutes `0` seconds (`exec-timeout 0 0` disables timeout and risks leaving privileged sessions open indefinitely). Always enable `logging synchronous` so asynchronous Syslog (Part 4) messages do not split typed CLI commands, and disable unused `line aux 0` access with `transport input none` and `no exec`.',
+            'When enabling local user authentication via `login local`, always configure the entire `line vty 0 15` range rather than only `line vty 0 4`. Leaving `line vty 5 15` with mismatched `transport input`, `login`, or `access-class` settings creates a split-configuration trap where the first five sessions behave differently from sessions 5 through 15. Inspect active lines and clear hung VTY sessions with `show line`, `show users`, and `clear line vty <n>`.',
           ],
           comparisonTable: {
             headers: ['Line Type', 'Access Path', 'Primary Role', 'Recommended IOS-XE Hardening'],
@@ -138,6 +139,7 @@ export const deviceManagementTopic: Topic = {
           },
           keyTakeaways: [
             '`line con 0` provides IP-independent out-of-band recovery, while `line vty 0 15` handles network CLI sessions.',
+            'Always configure `line vty 0 15` uniformly with `login local` (or AAA) to avoid `0 4` vs. `5 15` mismatches; audit and clear sessions with `show line`, `show users`, and `clear line vty <n>`.',
             'IOS-XE defaults to a 10-minute `exec-timeout`; avoid `0 0` in production so idle privileged sessions terminate cleanly.',
             'Disable `line aux 0` (`no exec` and `transport input none`) and enable `logging synchronous` on console and VTY lines.',
           ],
@@ -149,8 +151,9 @@ export const deviceManagementTopic: Topic = {
             'Eliminate cleartext CLI and web management protocols in favor of encrypted SSHv2 and HTTPS channels.',
           content: [
             'Remote administration over IP can use either legacy cleartext services (`Telnet` on `TCP 23` and `HTTP` on `TCP 80`) or encrypted transports (`SSHv2` on `TCP 22` and `HTTPS` over TLS on `TCP 443`). Because management credentials and running configurations cross shared network segments, cleartext channels expose administrative control to passive eavesdropping.',
-            'IOS-XE controls which inbound protocols VTY lines accept via `transport input` under `line vty 0 15` (and outbound CLI initiations via `transport output`). Many baseline configurations permit `telnet` or `all` until replaced with `transport input ssh` once host keys exist (Part 2).',
-            'Similarly, web and RESTCONF/device-UI services use `ip http server` (`TCP 80`) and `ip http secure-server` (`TCP 443`). Hardened IOS-XE deployments disable cleartext HTTP via `no ip http server`, enforce TLS with `ip http secure-server`, and restrict clients using `ip http access-class` and `ip http authentication aaa`.',
+            'IOS-XE controls which inbound protocols VTY lines accept via `transport input` under `line vty 0 15` (and outbound CLI initiations from an EXEC shell via `transport output`). Many baseline configurations permit `telnet` or `all` until replaced with `transport input ssh` once host keys exist (Part 2). If a VTY line uses legacy `login` without `password <secret>` or `login local`, inbound Telnet attempts immediately reject with `Password required, but none set`.',
+            'Similarly, web, RESTCONF, and device-UI services use `ip http server` (`TCP 80`) and `ip http secure-server` (`TCP 443`). Hardened deployments disable cleartext HTTP via `no ip http server`, enable `ip http secure-server`, and restrict peers with `ip http access-class`. Note that `ip http authentication {local | aaa | enable}` defaults to `enable`, so local usernames fail until switched to `local` or `aaa`.',
+            'When `ip http secure-server` is enabled without a named `ip http secure-trustpoint`, IOS-XE automatically generates an RSA key pair and a self-signed certificate. For router-initiated HTTP/HTTPS downloads, set `ip http client source-interface <intf>`, and verify daemon state, TLS bindings, and active clients with `show ip http server status`, `show ip http server secure status`, and `show ip http server connection`.',
           ],
           comparisonTable: {
             headers: ['Management Protocol', 'Transport Port', 'Wire Confidentiality', 'IOS-XE Control Command'],
@@ -168,8 +171,8 @@ export const deviceManagementTopic: Topic = {
           },
           keyTakeaways: [
             'Replace cleartext `Telnet` (`TCP 23`) and `HTTP` (`TCP 80`) with `SSHv2` (`TCP 22`) and `HTTPS` (`TCP 443`).',
-            'Configure `transport input ssh` under `line vty 0 15` to block Telnet while allowing SSHv2 logins.',
-            'Use `no ip http server` with `ip http secure-server` and `ip http access-class` when web/API access is required.',
+            'Configure `transport input ssh` and `transport output` consistently on `line vty 0 15`; `Password required, but none set` indicates `login` without a password or `login local`.',
+            'Use `no ip http server` with `ip http secure-server`, `ip http authentication local|aaa` (default `enable`), `ip http access-class`, and `ip http secure-trustpoint`; verify with `show ip http server status` and `show ip http server secure status`.',
           ],
         },
         {
@@ -218,6 +221,56 @@ export const deviceManagementTopic: Topic = {
             'Use `SCP` (`TCP 22`, `ip scp server enable`) over `TFTP` or `FTP` so configuration files and credentials stay encrypted.',
             '`archive` with `path` and `write-memory` captures configuration snapshots automatically on save.',
             '`configure terminal revert timer <min>` reverts unconfirmed remote edits automatically unless `configure confirm` is entered.',
+          ],
+        },
+        {
+          id: 'device-management-s1-l4',
+          heading: 'SCP, FTP & TFTP File Transfer Provisioning & Troubleshooting',
+          summary:
+            'Configure and troubleshoot IOS-XE SCP servers, Active vs. Passive FTP clients, and TFTP blocksize and source-interface bindings.',
+          content: [
+            'While Part 1 Lesson 3 introduced the security trade-offs between `SCP`, `FTP`, and `TFTP`, operational reliability depends on platform-specific AAA authorization, firewall traversal modes, and source-interface bindings. Each protocol fails in a distinct way when IOS-XE prerequisites are omitted.',
+            'Enabling the router as an `SCP` server on `TCP 22` requires `ip scp server enable` plus mandatory AAA policy: `aaa new-model`, `aaa authentication login default local`, and `aaa authorization exec default local`, paired with a user configured at `privilege 15`. Because `SCP` opens an SSH session without interactive `enable` elevation, any user below privilege `15` fails immediately with `Privilege denied`, and modern `OpenSSH` 9+ clients must pass `scp -O` because IOS-XE uses the legacy `SCP` protocol rather than `SFTP`.',
+            'For `FTP` (`TCP 21` control, `TCP 20` data), IOS-XE acts as a client configured via `ip ftp username`, `ip ftp password`, and `ip ftp source-interface`. In default Active mode, the router opens `TCP 21` and instructs the server to initiate `TCP 20` back to the client, which stateful NAT and firewalls frequently drop; configuring `ip ftp passive` switches to Passive mode so the router initiates both control and data connections.',
+            'For lightweight `TFTP` (`UDP 69`) transfers, bind `ip tftp source-interface <intf>` so ACLs permit a predictable source address. IOS-XE defaults to a `512`-byte payload per packet (`RFC 2348`), which slows large image copies across WAN latency; tuning `ip tftp blocksize <512-8192>` negotiates larger chunks when supported by the server, while `debug ip scp`, `debug ip ftp`, and `debug tftp events` isolate handshakes and option negotiation.',
+          ],
+          comparisonTable: {
+            headers: [
+              'Protocol',
+              'IOS-XE Provisioning Commands',
+              'Common Failure Mode',
+              'Debug & Verification',
+            ],
+            rows: [
+              [
+                '`SCP` (`TCP 22`)',
+                '`ip scp server enable`, `aaa new-model`, `aaa authorization exec default local`, `privilege 15`',
+                '`Privilege denied` (user < `15` or missing exec authz); `OpenSSH` 9+ without `scp -O`',
+                '`copy scp: flash:`, `debug ip scp`',
+              ],
+              [
+                '`FTP` (`TCP 21/20`)',
+                '`ip ftp username`, `ip ftp password`, `ip ftp source-interface`, `ip ftp passive`',
+                'Active-mode `TCP 20` inbound SYN dropped by NAT or perimeter firewall',
+                '`copy ftp: flash:`, `debug ip ftp`',
+              ],
+              [
+                '`TFTP` (`UDP 69`)',
+                '`ip tftp source-interface`, `ip tftp blocksize <512-8192>`',
+                'Slow image transfer at `512`-byte default blocksize or wrong egress source IP',
+                '`copy tftp: flash:`, `debug tftp events`',
+              ],
+            ],
+          },
+          callout: {
+            type: 'exam-trap',
+            title: 'SCP Fails Without Exec Authorization and Privilege 15',
+            body: 'Configuring `ip scp server enable` alone is insufficient on IOS-XE. Without `aaa new-model`, `aaa authorization exec default local`, and a `privilege 15` account, remote `SCP` uploads fail with `Privilege denied` because `SCP` cannot issue an interactive `enable` command.',
+          },
+          keyTakeaways: [
+            'IOS-XE `SCP` server transfers require `ip scp server enable`, `aaa authorization exec default local`, and `privilege 15` (`scp -O` on `OpenSSH` 9+).',
+            'Enable `ip ftp passive` when NAT or stateful firewalls block inbound `TCP 20` data connections required by default Active `FTP`.',
+            'Set `ip tftp source-interface` for deterministic ACL matching and increase `ip tftp blocksize` above `512` bytes to accelerate large transfers.',
           ],
         },
       ],
@@ -656,6 +709,58 @@ export const deviceManagementTopic: Topic = {
             'SNMPv3 Informs require the remote NMS EngineID (`snmp-server engineID remote`) because the NMS is authoritative.',
           ],
         },
+        {
+          id: 'device-management-s3-l6',
+          heading: 'SNMPv2c Communities, ACL Filtering, Traps vs. Informs & Troubleshooting',
+          summary:
+            'Configure IOS-XE SNMPv2c community strings with views and ACLs, emit Traps or Informs, enforce persistent ifIndex, and interpret show snmp counters.',
+          content: [
+            'Although `SNMPv3` `authPriv` is preferred for encrypted management, legacy collectors and exam troubleshooting scenarios still rely on `SNMPv2c`. In IOS-XE 17.x, community access is configured with `snmp-server community <string> [view <view-name>] [RO | RW] [<acl>]`, where omitting an optional ACL permits any reachable poller and `RW` grants MIB write privileges.',
+            'To export asynchronous notifications, configure `snmp-server host <ip> [vrf <vrf>] [traps | informs] version 2c <community>` alongside `snmp-server enable traps`—omitting `version 2c` defaults the host target to `SNMPv1`, and omitting `snmp-server enable traps` sends zero notifications. When choosing acknowledged `informs`, tune `snmp-server informs retries <n> timeout <sec> pending <n>` (defaults: `3` retries, `30` seconds, `25` pending) and bind `snmp-server source-interface {traps | informs} <intf>`.',
+            'Across router reloads or interface module insertions, dynamic SNMP interface index (`ifIndex`) renumbering can corrupt NMS time-series graphs. Enable `snmp ifmib ifindex persist` (not `snmp-server ifindex persist`) so IOS-XE stores `ifIndex` mappings in NVRAM across reboots.',
+            'Verify `SNMPv2c` operation using `show snmp community`, `show snmp host`, and `show snmp`. In `show snmp` counters, `Bad community names` increments when a poller sends an unknown or mistyped community string, whereas `Bad community uses` increments when an NMS attempts an `SNMP` `SetRequest` against an `RO` community or arrives from a source IP denied by the community’s attached ACL.',
+          ],
+          comparisonTable: {
+            headers: ['Command / Counter', 'IOS-XE Behavior & Defaults', 'Operational Impact'],
+            rows: [
+              [
+                '`snmp-server community <str> [view <v>] [RO|RW] [<acl>]`',
+                'Defines `SNMPv1`/`v2c` credential, optional MIB view, and source ACL',
+                'Always attach a standard/named ACL; prefer `RO` unless writes are required',
+              ],
+              [
+                '`snmp-server host <ip> ... version 2c <str>`',
+                'Omitting `version 2c` defaults to `SNMPv1`; requires `snmp-server enable traps`',
+                'Supports `vrf <name>` and `traps` (unacked) vs. `informs` (acked)',
+              ],
+              [
+                '`snmp-server informs retries 3 timeout 30 pending 25`',
+                'Controls Inform retransmission queue defaults (`3`, `30` s, `25`)',
+                'Prevents lost critical alerts on lossy WAN links',
+              ],
+              [
+                '`snmp ifmib ifindex persist`',
+                'Persists interface `ifIndex` values across reloads in NVRAM',
+                'Prevents NMS interface chart breaks after reboots',
+              ],
+              [
+                '`Bad community names` vs. `Bad community uses`',
+                '`show snmp` agent error counters',
+                '`names` = typo/unknown string; `uses` = `SetRequest` on `RO` or ACL deny',
+              ],
+            ],
+          },
+          callout: {
+            type: 'exam-trap',
+            title: 'Distinguishing Bad community names from Bad community uses',
+            body: 'When `show snmp` increments `Bad community names`, the NMS community string does not exist on the router. When `Bad community uses` increments, the string exists, but the NMS sent a `SetRequest` to a `RO` community or failed the community ACL check.',
+          },
+          keyTakeaways: [
+            'Always specify `version 2c` on `snmp-server host` (otherwise IOS-XE defaults to `SNMPv1`) and include `snmp-server enable traps`.',
+            'Use `snmp ifmib ifindex persist` to preserve interface `ifIndex` values across reloads and bind `snmp-server source-interface` for deterministic trap/inform IPs.',
+            'Audit `show snmp community`, `show snmp host`, and `show snmp` (`Bad community names` vs. `Bad community uses`) to isolate community, `RO`/`RW`, and ACL failures.',
+          ],
+        },
       ],
       keyTakeaways: [
         'SNMPv3 replaces cleartext community strings with USM cryptographic security (`authPriv` via HMAC-SHA/SHA-2 and AES) and VACM views.',
@@ -818,7 +923,7 @@ export const deviceManagementTopic: Topic = {
             'Configure console, buffered, monitor, and VRF-aware remote Syslog targets with source binding, noise discriminators, and millisecond timestamps.',
           content: [
             'IOS-XE supports four primary logging targets configured independently: `logging console <level>` (local serial port, defaults to `debugging`), `logging buffered <size> <level>` (local DRAM ring buffer viewed with `show logging`), `logging monitor <level>` (remote VTY sessions, defaults to `debugging`), and `logging host <ip> [vrf <name>]` controlled by `logging trap <level>` (defaults to `informational`). Keep `logging console` at `warnings` or `errors`, because writing level `7` debugs to a slow serial console can starve the CPU during routing flaps.',
-            'Remote collectors require deterministic device identification and VRF reachability. Bind `logging source-interface Loopback0` (or the management interface) so multi-homed routers always emit Syslogs from one consistent source IP, add `vrf <name>` on `logging host` when the collector resides in a management VRF, and remember that SSH operators only see `logging monitor` output after running `terminal monitor` in Privileged EXEC.',
+            'Remote collectors require deterministic device identification and VRF reachability. Bind `logging source-interface Loopback0` (or the management interface) so multi-homed routers emit Syslogs from a consistent source IP, add `vrf <name>` on `logging host`, and customize `logging facility <local0..local7>` (default `local7`) plus `logging origin-id {hostname | ip | string <text>}` for collector indexing. Remember that SSH operators see `logging monitor` output only after running `terminal monitor` in Privileged EXEC.',
             'To suppress repetitive benign messages without raising global severity thresholds, attach a `logging discriminator <name> msg-body drops <regex>` (or `mnemonics drops`) to specific targets such as `logging buffered` or `logging host`. Finally, enable `service timestamps log datetime msec localtime show-timezone` (and `debug datetime msec ...`) alongside `service sequence-numbers` so logs record accurate wall-clock time instead of router uptime.',
           ],
           comparisonTable: {
@@ -834,6 +939,199 @@ export const deviceManagementTopic: Topic = {
             'SSH/VTY sessions display `logging monitor` and `debug` messages only after issuing `terminal monitor` in Privileged EXEC.',
             'Use `logging source-interface`, `logging host <ip> vrf <name>`, and `logging discriminator` for clean VRF-aware centralized logging.',
             'Configure `service timestamps log datetime msec localtime show-timezone` so logs include millisecond dates rather than uptime.',
+          ],
+        },
+        {
+          id: 'device-management-s4-l4',
+          heading: 'Model-Driven Telemetry Architecture: YANG, NETCONF/RESTCONF vs. gRPC/gNMI & Framing',
+          summary:
+            'Compare SNMP polling against YANG-based Model-Driven Telemetry push over NETCONF, RESTCONF, and gRPC/gNMI Dial-In vs. Dial-Out, including HTTP/2 and gRPC framing.',
+          content: [
+            'Legacy `SNMP` relies on periodic pull polling over `UDP 161` using flat `OID` tables that consume CPU during full walks and miss sub-second microbursts. Model-Driven Telemetry (`MDT`) replaces ad-hoc polling with structured `YANG` 1.1 data models (`RFC 7950`) pushed directly from the router via `YANG`-Push (`RFC 8639` and `RFC 8641`), delivering sub-second or event-driven operational state to collectors.',
+            'IOS-XE supports standardized configuration and telemetry transports across `NETCONF` (`RFC 6241`, `TCP 830`, XML over SSH), `RESTCONF` (`RFC 8040`, `TCP 443`, JSON or XML over HTTPS), and high-throughput `gRPC` or `gNMI` running atop `HTTP/2` (`RFC 9113`). While `NETCONF` and `RESTCONF` focus on programmatic configuration and request-response reads, `gRPC` and `gNMI` stream binary `kvGPB` or JSON payloads efficiently over multiplexed `HTTP/2` streams.',
+            'Telemetry sessions operate in either Dial-In or Dial-Out mode. In Dial-In mode, the collector opens a persistent connection to the router (`TCP 830` for `NETCONF` or `TCP 9339` for `gNMI`) and requests dynamic subscriptions; in Dial-Out mode, the router initiates an outbound `gRPC` connection (`grpc-tcp` or `grpc-tls`, commonly `TCP 57500` or `57000`) to a collector based on local CLI subscriptions.',
+            'On the wire, every `gRPC`/`gNMI` telemetry update travels inside an `HTTP/2` `DATA` frame (9-byte header) followed by a 5-byte `gRPC` length-prefixed message header before the serialized `kvGPB` or JSON body. Understanding this layered header explains why collector TLS/`HTTP/2` `ALPN` negotiation (`h2`) and framing alignment are essential for Dial-Out ingestion.',
+          ],
+          headerDiagrams: [
+            {
+              id: 'device-management-s4-l4-hd1-http-2-frame-header-9-bytes-grpc-length-prefixed',
+              title: 'HTTP/2 Frame Header (9 Bytes) + gRPC Length-Prefixed Message Header (5 Bytes)',
+              subtitle: 'RFC 9113 HTTP/2 DATA Frame + gRPC Wire Framing for MDT / gNMI Streaming',
+              encapsulationStack: [
+                'Ethernet II / IPv4 or IPv6',
+                'TCP (Dial-Out 57500/57000 or Dial-In gNMI 9339)',
+                'TLS 1.2/1.3 (ALPN h2, when grpc-tls)',
+                'HTTP/2 Frame Header (9 Bytes) + gRPC Message Header (5 Bytes)',
+              ],
+              totalOverheadBytes: '14 bytes fixed + variable',
+              fields: [
+                {
+                  name: 'Length',
+                  bits: '24 bits',
+                  offset: 'Bytes 0–2',
+                  valueExample: '0x00018A (394 B)',
+                  description: 'Unsigned 24-bit payload length of the HTTP/2 frame body following the 9-byte frame header.',
+                  colorTone: 'zinc',
+                },
+                {
+                  name: 'Type',
+                  bits: '8 bits',
+                  offset: 'Byte 3',
+                  valueExample: '0x00 (DATA)',
+                  description: 'HTTP/2 frame type (`0x00` `DATA` carries gRPC messages; `0x01` `HEADERS` carries HTTP/2 and gRPC metadata).',
+                  colorTone: 'blue',
+                },
+                {
+                  name: 'Flags',
+                  bits: '8 bits',
+                  offset: 'Byte 4',
+                  valueExample: '0x00',
+                  description: 'Frame-type specific flags such as `END_STREAM` (`0x01`) or `PADDED` (`0x08`).',
+                  colorTone: 'amber',
+                },
+                {
+                  name: 'R',
+                  bits: '1 bit',
+                  offset: 'Byte 5, bit 0',
+                  valueExample: '0',
+                  description: 'Reserved bit that must remain `0` on transmission and be ignored on receipt.',
+                  colorTone: 'violet',
+                },
+                {
+                  name: 'Stream Identifier',
+                  bits: '31 bits',
+                  offset: 'Bytes 5–8 (bits 41–71)',
+                  valueExample: '0x00000001',
+                  description: 'Multiplexed HTTP/2 stream ID (`0` for connection control frames; odd IDs for client-initiated streams).',
+                  colorTone: 'cyan',
+                },
+                {
+                  name: 'Compressed-Flag',
+                  bits: '8 bits',
+                  offset: 'Byte 9',
+                  valueExample: '0x00 (Uncompressed)',
+                  description: 'First byte of the 5-byte gRPC message prefix (`0` = uncompressed payload; `1` = compressed per `grpc-encoding`).',
+                  colorTone: 'amber',
+                },
+                {
+                  name: 'Message-Length',
+                  bits: '32 bits',
+                  offset: 'Bytes 10–13',
+                  valueExample: '0x00000185 (389 B)',
+                  description: 'Big-endian unsigned length of the serialized telemetry payload immediately following the 5-byte gRPC header.',
+                  colorTone: 'zinc',
+                },
+                {
+                  name: 'kvGPB / JSON Payload',
+                  bits: 'Variable',
+                  offset: 'Bytes 14+',
+                  valueExample: 'Protobuf Telemetry msg',
+                  description: 'Encoded `YANG` telemetry record (`encode-kvgpb` Protobuf key-value pairs or JSON) carrying path, timestamp, and metric fields.',
+                  colorTone: 'emerald',
+                },
+              ],
+            },
+          ],
+          comparisonTable: {
+            headers: [
+              'Protocol / Mode',
+              'RFC & Transport',
+              'Encoding & Direction',
+              'Primary Role',
+            ],
+            rows: [
+              [
+                '`SNMP` Polling',
+                '`RFC 3412/3414`, `UDP 161`',
+                'BER/ASN.1, Manager-pulled',
+                'Legacy periodic polling and MIB walks',
+              ],
+              [
+                '`NETCONF`',
+                '`RFC 6241`, `TCP 830` (SSH)',
+                'XML, Dial-In RPC / YANG-Push',
+                'Transactional config automation and dynamic XML subscriptions',
+              ],
+              [
+                '`RESTCONF`',
+                '`RFC 8040`, `TCP 443` (HTTPS)',
+                'JSON / XML, Dial-In HTTP/HTTPS',
+                'Web-friendly REST APIs for YANG datastores',
+              ],
+              [
+                '`gNMI` (Dial-In)',
+                '`HTTP/2` over `TCP 9339` (TLS)',
+                '`kvGPB` / JSON, Collector-initiated',
+                'Unified streaming telemetry and config via `gRPC`',
+              ],
+              [
+                '`gRPC` Dial-Out',
+                '`HTTP/2` over `TCP 57500`/`57000`',
+                '`kvGPB` / JSON, Router-initiated',
+                'Persistent IOS-XE CLI-configured telemetry push to collector',
+              ],
+            ],
+          },
+          keyTakeaways: [
+            'Model-Driven Telemetry (`MDT`) replaces `SNMP` polling with `YANG` 1.1 (`RFC 7950`) structured data streamed via `YANG`-Push.',
+            'Dial-In collectors initiate connections (`NETCONF` `830`, `gNMI` `9339`), whereas Dial-Out routers push `gRPC` streams (`grpc-tcp`/`grpc-tls`) to collectors.',
+            'Each `gRPC` telemetry update encapsulates serialized `kvGPB` or JSON inside a 5-byte gRPC prefix carried by a 9-byte `HTTP/2` `DATA` frame.',
+          ],
+        },
+        {
+          id: 'device-management-s4-l5',
+          heading: 'IOS-XE Telemetry Subscriptions: XPath Filters, Periodic vs. On-Change & Verification',
+          summary:
+            'Configure IOS-XE 17.x Dial-Out YANG-Push subscriptions with XPath filters, periodic centisecond vs. on-change cadence, VRF binding, and state verification.',
+          content: [
+            'On Cisco IOS-XE 17.x, Dial-Out Model-Driven Telemetry requires enabling the `netconf-yang` infrastructure daemon globally before defining any subscription under `telemetry ietf subscription <id>`. Omitting `netconf-yang` leaves the YANG datastore engine inactive, preventing subscriptions from becoming operational.',
+            'Inside `telemetry ietf subscription <id>`, configure `encoding encode-kvgpb`, set `stream yang-push`, specify the target `YANG` subtree with `filter xpath <xpath>`, and bind deterministic routing using `source-address <ip>` and `source-vrf <vrf>`. Finally, declare the collector using `receiver ip address <ip> <port> protocol grpc-tcp` (or `grpc-tls profile <p>` for encrypted transport).',
+            'Choose an update cadence matching the metric type. `update-policy periodic <centiseconds>` exports the filtered subtree at fixed intervals measured in centiseconds (`1000` equals `10` seconds, `500` equals `5` seconds). By contrast, `update-policy on-change` emits notifications immediately upon state transitions, but IOS-XE supports `on-change` only on specific event-capable `YANG` subtrees—configuring it on unsupported counter nodes marks the subscription `Invalid`.',
+            'Validate active telemetry pipelines with `show telemetry ietf subscription all`, `show telemetry ietf subscription <id> detail`, and `show telemetry internal connection`. A healthy Dial-Out pipeline displays subscription state `Valid` alongside an `Active` or `Connected` receiver session; `Invalid` flags syntax, XPath, or unsupported `on-change` errors, while `Connecting` indicates TCP, VRF, firewall, or TLS profile reachability failures.',
+          ],
+          comparisonTable: {
+            headers: [
+              'CLI Parameter / State',
+              'IOS-XE Rule or Unit',
+              'Verification & Failure Meaning',
+            ],
+            rows: [
+              [
+                '`netconf-yang`',
+                'Mandatory global prerequisite for `MDT`',
+                'Without it, YANG datastore and subscriptions fail to initialize',
+              ],
+              [
+                '`update-policy periodic <cs>`',
+                'Cadence in centiseconds (`1000` = `10` s)',
+                'Safe for interface counters, CPU, and memory metrics',
+              ],
+              [
+                '`update-policy on-change`',
+                'Event-driven push on supported subtrees only',
+                'Unsupported `YANG` path forces subscription state to `Invalid`',
+              ],
+              [
+                '`show telemetry ietf subscription <id> detail`',
+                'Displays `Valid` vs. `Invalid` and XPath status',
+                '`Invalid` points to XPath typo, encoding, or `on-change` restriction',
+              ],
+              [
+                '`show telemetry internal connection`',
+                'Displays `Active`/`Connected` vs. `Connecting`',
+                'Stuck `Connecting` indicates missing `source-vrf`, blocked TCP port, or `grpc-tls` mismatch',
+              ],
+            ],
+          },
+          callout: {
+            type: 'exam-trap',
+            title: 'Centisecond Units and Unsupported On-Change Subtrees',
+            body: 'IOS-XE `update-policy periodic` uses centiseconds (`100` = `1` second; `1000` = `10` seconds), not seconds or milliseconds. Additionally, applying `update-policy on-change` to counter-based `YANG` paths that lack on-change support causes `show telemetry ietf subscription` to report `Invalid`.',
+          },
+          keyTakeaways: [
+            'Enable `netconf-yang` globally before configuring `telemetry ietf subscription <id>` with `stream yang-push`, `encoding encode-kvgpb`, and `filter xpath`.',
+            'Remember `update-policy periodic <centiseconds>` (`1000` = `10` s), and reserve `update-policy on-change` for supported event-driven `YANG` subtrees.',
+            'Use `show telemetry ietf subscription all` (`Valid` vs. `Invalid`) and `show telemetry internal connection` (`Active`/`Connected` vs. `Connecting`) to isolate config vs. transport faults.',
           ],
         },
       ],
@@ -1134,16 +1432,68 @@ export const deviceManagementTopic: Topic = {
             'Compare `show ntp status` against `show ntp associations` to catch missing `ntp trusted-key`, `ntp access-group` blocks, and low `ntp master` split-brain.',
           ],
         },
+        {
+          id: 'device-management-s6-l3',
+          heading: 'Diagnosing HTTP(S)/SCP/FTP, SNMPv2c & Model-Driven Telemetry Failures',
+          summary:
+            'Isolate HTTP/HTTPS authentication and trustpoint faults, SCP/FTP authorization and NAT drops, SNMPv2c community errors, and MDT subscription or gRPC transport failures.',
+          content: [
+            'Management services beyond CLI access fail across predictable control and transport boundaries. For web services (Part 1), check `show ip http server status`, `show ip http server secure status`, and `show ip http server connection`. Because `ip http authentication` defaults to `enable`, HTTPS logins reject local or AAA accounts until `ip http authentication local` or `aaa` is configured, while `ip http secure-server` requires a valid RSA key or `ip http secure-trustpoint` to complete TLS handshakes.',
+            'When file transfers stall (Part 1), compare `SCP` AAA errors against `FTP` firewall drops. An `SCP` transfer returning `Privilege denied` indicates missing `aaa authorization exec default local` or a user below `privilege 15` (`debug ip scp`), whereas `OpenSSH` 9+ clients require `scp -O`. An `FTP` transfer hanging at data transfer (`PORT` command) points to Active-mode `TCP 20` being blocked by NAT or a stateful firewall (`debug ip ftp`), resolved by configuring `ip ftp passive`.',
+            'For `SNMPv2c` (Part 3), inspect `show snmp community`, `show snmp host`, and `show snmp`. Rising `Bad community names` means the poller sent an unknown string; rising `Bad community uses` means the NMS sent a `SetRequest` to a `RO` community or failed the community’s ACL. Also confirm `version 2c` is explicit on `snmp-server host` (default is `SNMPv1`) and `snmp-server enable traps` is active.',
+            'For Model-Driven Telemetry (Part 4), run `show telemetry ietf subscription <id> detail` and `show telemetry internal connection`. If a subscription shows `Invalid`, verify `netconf-yang` is enabled, check `filter xpath` syntax, or switch unsupported `on-change` paths to `update-policy periodic <centiseconds>`. If the subscription is `Valid` yet `show telemetry internal connection` remains `Connecting`, verify `source-vrf`, `source-address`, collector TCP reachability, and `grpc-tls` profile trustpoints.',
+          ],
+          comparisonTable: {
+            headers: ['Symptom', 'Root Cause', 'Verification & Fix'],
+            rows: [
+              [
+                'HTTPS login fails despite valid local user',
+                '`ip http authentication` defaults to `enable` (Part 1)',
+                '`show ip http server status`; set `ip http authentication local` or `aaa`',
+              ],
+              [
+                '`SCP` fails with `Privilege denied`',
+                'Missing `aaa authorization exec` or user < `privilege 15` (Part 1)',
+                '`debug ip scp`; set `aaa authorization exec default local` and `privilege 15`',
+              ],
+              [
+                '`FTP` logs in then stalls on `RETR`/`LIST`',
+                'Default Active `FTP` `TCP 20` blocked by NAT/firewall (Part 1)',
+                '`debug ip ftp`; enable `ip ftp passive` and `ip ftp source-interface`',
+              ],
+              [
+                '`SNMP` `Bad community uses` increments',
+                '`SetRequest` sent to `RO` string or community ACL deny (Part 3)',
+                '`show snmp` + `show snmp community`; switch to `RW` or fix ACL',
+              ],
+              [
+                '`MDT` subscription `Invalid`',
+                'Missing `netconf-yang`, bad XPath, or invalid `on-change` (Part 4)',
+                '`show telemetry ietf subscription <id> detail`; use `periodic`',
+              ],
+              [
+                '`MDT` connection stuck `Connecting`',
+                'Wrong `source-vrf`, blocked `gRPC` port, or TLS profile failure (Part 4)',
+                '`show telemetry internal connection`; align `source-vrf` and `grpc-tls`',
+              ],
+            ],
+          },
+          keyTakeaways: [
+            'Audit `show ip http server status` (`ip http authentication` defaults to `enable`) and `show ip http server secure status` for web management failures.',
+            'Fix `SCP` `Privilege denied` with `aaa authorization exec default local` plus `privilege 15`, and fix `FTP` NAT hangs with `ip ftp passive`.',
+            'Separate `MDT` config faults (`Invalid` in `show telemetry ietf subscription`) from transport/VRF faults (`Connecting` in `show telemetry internal connection`).',
+          ],
+        },
       ],
       edgeCases: [
         {
-          title: 'RSA Modulus Below 768 Bits Blocks SSHv2 Activation',
+          title: 'Weak RSA Keys (< 768 Bits) or Cipher/KEX Mismatches Blocking SSHv2',
           triggerCondition:
-            '`ip ssh version 2` is configured with an existing `512`-bit RSA key (or without `hostname` / `ip domain name`).',
+            '`ip ssh version 2` is configured with a `512`-bit RSA key (or missing `ip domain name`), or hardened `ip ssh server algorithm` policies reject older SSH clients.',
           behavior:
-            '`show ip ssh` reports SSH Disabled or `version 1.99`, and SSHv2 clients fail to connect despite `transport input ssh` on VTY lines (see Part 2).',
+            '`show ip ssh` reports SSH Disabled/`version 1.99` when keys are under `768` bits, or TCP port 22 closes immediately with `no matching cipher/kex found` before authentication begins (see Part 2).',
           remediation:
-            'Configure `hostname` and `ip domain name`, run `crypto key generate rsa modulus 2048`, and verify `SSH Enabled - version 2.0` via `show ip ssh`.',
+            'Configure `hostname` and `ip domain name`, run `crypto key generate rsa modulus 2048`, and verify allowed encryption/MAC/KEX lists via `show ip ssh`.',
           relatedProtocol: 'SSHv2',
         },
         {
@@ -1155,16 +1505,6 @@ export const deviceManagementTopic: Topic = {
           remediation:
             'Append `vrf-also` (`access-class MGMT_ACL in vrf-also`) on VTY lines and configure `ip ssh source-interface` and `ssh -vrf` for outbound sessions.',
           relatedProtocol: 'SSHv2 / VRF',
-        },
-        {
-          title: 'SSH Cipher / KEX Algorithm Hardening Mismatch',
-          triggerCondition:
-            'Strict `ip ssh server algorithm` encryption, MAC, or KEX policies reject older SSH clients or jump hosts.',
-          behavior:
-            'TCP port 22 completes the handshake, then the router sends an SSH disconnect (`no matching cipher/kex found`) before user authentication begins (see Part 2).',
-          remediation:
-            'Upgrade the client or inspect allowed server algorithms via `show ip ssh` and align `ip ssh server algorithm` settings.',
-          relatedProtocol: 'SSHv2',
         },
         {
           title: 'SNMPv3 User Hidden From running-config & EngineID Localization Loss',
@@ -1197,24 +1537,34 @@ export const deviceManagementTopic: Topic = {
           relatedProtocol: 'Syslog',
         },
         {
-          title: 'NTPv4 Stratum 16 Unsynchronized Trap Despite reach 377',
+          title: 'NTPv4 Stratum 16 Unsynchronized Trap & Low ntp master Split-Brain',
           triggerCondition:
-            '`ntp authenticate` is enabled and `show ntp associations` shows `reach 377`, yet `*` never appears and `show ntp status` stays at `Stratum 16`.',
+            '`ntp authenticate` lacks `ntp trusted-key <id>` despite `reach 377`, or `ntp master 2` is configured on a router receiving `Stratum 3` WAN servers.',
           behavior:
-            'UDP 123 replies reach the router, but IOS-XE rejects synchronization because `ntp trusted-key <id>` is missing, the key/HMAC mismatches, or `ntp access-group` denies `peer` access (see Part 5).',
+            'Missing `ntp trusted-key` or `ntp access-group` denials leave `show ntp status` at `Stratum 16`, whereas a low `ntp master 2` outranks `Stratum 3` upstream clocks and propagates drifting local time (see Part 5).',
           remediation:
-            'Verify matching `ntp trusted-key <id>` and `ntp server ... key <id>`, check `ntp access-group peer`, and inspect `show ntp associations detail`.',
+            'Verify matching `ntp trusted-key <id>`, `ntp access-group peer`, and `show ntp associations detail`, and remove `ntp master` or set a high fallback (`ntp master 8`).',
           relatedProtocol: 'NTPv4',
         },
         {
-          title: 'Low ntp master Stratum Overriding Upstream WAN Clocks',
+          title: 'SCP Privilege Denied, FTP Active NAT Drop, or SNMPv2c Bad Community Uses',
           triggerCondition:
-            'An engineer configures `ntp master 2` on a router receiving `Stratum 3` time from WAN NTP servers.',
+            '`ip scp server enable` lacks `aaa authorization exec` or `privilege 15`, `FTP` uses default Active mode behind NAT, or an NMS sends `SetRequest` or polls from a denied IP against an `SNMPv2c` community.',
           behavior:
-            'Because Stratum `2` beats Stratum `3`, the router selects its own drifting local clock as `sys.peer` and propagates inaccurate time downstream (see Part 5).',
+            '`SCP` fails with `Privilege denied`, Active `FTP` stalls when firewalls drop inbound `TCP 20`, and `show snmp` increments `Bad community uses` while ignoring `SetRequest` or ACL-denied polls (see Parts 1 and 3).',
           remediation:
-            'Remove `ntp master` on client routers or set a high fallback stratum (`ntp master 8`) above all legitimate upstream clocks.',
-          relatedProtocol: 'NTPv4',
+            'Enable `aaa authorization exec default local` with `privilege 15` (`scp -O` for `OpenSSH` 9+), configure `ip ftp passive`, and audit `show snmp community` + `show snmp`.',
+          relatedProtocol: 'SCP / FTP / SNMPv2c',
+        },
+        {
+          title: 'Model-Driven Telemetry Subscription Invalid or Stuck Connecting',
+          triggerCondition:
+            '`netconf-yang` is omitted, `update-policy on-change` targets an unsupported counter subtree, or `source-vrf` / `grpc-tls` fails to reach the collector.',
+          behavior:
+            '`show telemetry ietf subscription all` marks the subscription `Invalid` for config/XPath/on-change errors, while transport, VRF, or TLS failures leave `show telemetry internal connection` stuck in `Connecting` (see Part 4).',
+          remediation:
+            'Enable `netconf-yang`, verify XPath and switch unsupported `on-change` metrics to `update-policy periodic <centiseconds>`, and align `source-vrf` and `grpc-tls` profiles.',
+          relatedProtocol: 'MDT / gRPC',
         },
       ],
       keyTakeaways: [
@@ -1305,6 +1655,103 @@ address         ref clock       st   when   poll reach  delay  offset   disp
         { token: 'service timestamps log datetime msec', explanation: 'Prepends accurate wall-clock time with milliseconds to every Syslog line.' },
         { token: 'logging trap informational', explanation: 'Forwards severity levels 0–6 to the Syslog collector while excluding debug (7).' },
         { token: 'reach 377', explanation: 'Octal 377 (binary 11111111) confirms the last 8 NTP polls succeeded; `*` marks the active synced peer.' },
+      ],
+    },
+    {
+      id: 'http-scp-ftp-cli',
+      title: 'Hardened HTTPS, SCP Server & Passive FTP/TFTP Client',
+      mode: 'Global Config',
+      syntax:
+        'no ip http server\nip http secure-server\nip http authentication local\nip scp server enable\nip ftp passive\nip tftp blocksize <512-8192>',
+      purpose:
+        'Secures IOS-XE web management over TLS, enables privilege-15 SCP file transfers, and configures firewall-friendly FTP and tuned TFTP transfers.',
+      exampleConfig: `aaa new-model
+aaa authentication login default local
+aaa authorization exec default local
+username netadmin privilege 15 secret 9 $9$ExampleHashValue
+
+no ip http server
+ip http secure-server
+ip http authentication local
+ip http access-class MGMT_ACL
+ip http client source-interface GigabitEthernet0/0
+
+ip scp server enable
+ip ftp username backup_svc
+ip ftp password 0 FtpBackupPass123
+ip ftp source-interface GigabitEthernet0/0
+ip ftp passive
+ip tftp source-interface GigabitEthernet0/0
+ip tftp blocksize 4096`,
+      sampleOutput: `R1# show ip http server status
+HTTP server status: Disabled
+HTTP server authentication method: local
+HTTP server access class: MGMT_ACL
+HTTP secure server status: Enabled
+HTTP secure server port: 443`,
+      annotations: [
+        { token: 'ip http authentication local', explanation: 'Overrides the default `enable` HTTP auth method so local/AAA accounts work for HTTPS.' },
+        { token: 'aaa authorization exec default local', explanation: 'Mandatory with `privilege 15` so `SCP` sessions elevate without an interactive `enable` prompt.' },
+        { token: 'ip ftp passive', explanation: 'Forces the router to initiate the FTP data connection instead of receiving inbound Active `TCP 20` SYNs.' },
+        { token: 'ip tftp blocksize 4096', explanation: 'Increases RFC 2348 TFTP payload size from the 512-byte default to speed up image copies.' },
+      ],
+    },
+    {
+      id: 'snmpv2c-cli',
+      title: 'SNMPv2c Community, ACL Filtering, Informs & Persistent ifIndex',
+      mode: 'Global Config',
+      syntax:
+        'snmp-server community <STRING> [view <VIEW>] [RO|RW] [<ACL>]\nsnmp-server host <IP> [vrf <VRF>] [traps|informs] version 2c <STRING>\nsnmp ifmib ifindex persist',
+      purpose:
+        'Configures ACL-restricted SNMPv2c polling, acknowledged Inform notifications inside a management VRF, and persistent interface indexes.',
+      exampleConfig: `snmp-server view IF_VIEW iso included
+snmp-server community MON_V2_RO view IF_VIEW RO NMS_ACL
+snmp-server enable traps snmp linkdown linkup bgp
+snmp-server informs retries 3 timeout 30 pending 25
+snmp-server source-interface informs GigabitEthernet0/0
+snmp-server host 10.255.10.20 vrf MGMT informs version 2c MON_V2_RO
+snmp ifmib ifindex persist`,
+      sampleOutput: `R1# show snmp community
+Community name: MON_V2_RO
+Community Index: MON_V2_RO
+Community SecurityName: MON_V2_RO
+storage-type: nonvolatile        active access-list: NMS_ACL`,
+      annotations: [
+        { token: 'RO NMS_ACL', explanation: 'Enforces read-only MIB access and rejects requests from unauthorized source IPs (`Bad community uses`).' },
+        { token: 'version 2c', explanation: 'Required on `snmp-server host`; omitting it defaults notifications to SNMPv1.' },
+        { token: 'snmp ifmib ifindex persist', explanation: 'Preserves SNMP `ifIndex` identifiers across router reloads.' },
+      ],
+    },
+    {
+      id: 'mdt-yang-grpc-cli',
+      title: 'IOS-XE Model-Driven Telemetry (YANG-Push over gRPC Dial-Out)',
+      mode: 'Global Config',
+      syntax:
+        'netconf-yang\ntelemetry ietf subscription <ID>\n encoding encode-kvgpb\n filter xpath <XPATH>\n stream yang-push\n update-policy periodic <CENTISECONDS>\n receiver ip address <IP> <PORT> protocol grpc-tcp',
+      purpose:
+        'Configures periodic Dial-Out Model-Driven Telemetry streaming interface metrics via kvGPB over gRPC.',
+      exampleConfig: `netconf-yang
+
+telemetry ietf subscription 101
+ encoding encode-kvgpb
+ filter xpath /interfaces-ios-xe-oper:interfaces/interface/statistics
+ source-address 10.255.10.1
+ source-vrf MGMT
+ stream yang-push
+ update-policy periodic 1000
+ receiver ip address 10.255.10.30 57500 protocol grpc-tcp`,
+      sampleOutput: `R1# show telemetry ietf subscription 101 detail
+Telemetry subscription detail:
+  Subscription ID: 101
+  State: Valid
+  Stream: yang-push
+  Filter: xpath /interfaces-ios-xe-oper:interfaces/interface/statistics
+  Update policy: periodic 1000
+  Receiver IP: 10.255.10.30  Port: 57500  Protocol: grpc-tcp  State: Connected`,
+      annotations: [
+        { token: 'netconf-yang', explanation: 'Mandatory global prerequisite that activates the IOS-XE YANG datastore engine for MDT.' },
+        { token: 'update-policy periodic 1000', explanation: 'Specifies a 10-second export interval in centiseconds (`1000` cs = `10` s).' },
+        { token: 'State: Valid / Connected', explanation: '`Valid` confirms XPath and policy syntax; `Connected` in `show telemetry internal connection` confirms TCP/gRPC transport.' },
       ],
     },
   ],

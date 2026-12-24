@@ -1,4 +1,3 @@
-import type { QuizQuestion } from '@/types';
 import {
   buildOptions,
   nextDynamicId,

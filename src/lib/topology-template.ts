@@ -6,7 +6,6 @@ import type {
   LabTopologyPlan,
   LabTopologyStepOverlay,
   LabTopologyZone,
-  LabZoneColor,
 } from '@/types/lab';
 
 /**

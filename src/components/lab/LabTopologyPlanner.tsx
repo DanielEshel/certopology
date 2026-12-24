@@ -30,12 +30,7 @@ import type {
   LabBaseLink,
   LabEncapsulationLayer,
   LabIntegrationModule,
-  LabLinkOverlay,
-  LabNodeOverlayBadge,
-  LabOverlayTunnel,
   LabTopologyPlan,
-  LabTopologyStepOverlay,
-  LabTopologyZone,
   LabZoneColor,
 } from '@/types/lab';
 import {
@@ -44,8 +39,6 @@ import {
   LOGICAL_SCALE,
   MAX_ZOOM,
   MIN_ZOOM,
-  VIRTUAL_H,
-  VIRTUAL_W,
   buildIntegrationSteps,
   clamp,
   computeCumulativeState,

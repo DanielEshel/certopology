@@ -763,11 +763,7 @@ const ospfTemplates: DynamicTemplate[] = [
     variantKey: 'ospf-hello-mismatch',
     sectionSlots: ['s2', 's8'],
     generate: (sectionId) => {
-      const h1 = pick([5, 10, 30]);
-      const d1 = h1 * 4;
       const match = Math.random() > 0.6;
-      const h2 = match ? h1 : h1 === 10 ? 5 : 10;
-      const d2 = h2 * 4;
 
       const correctText = match
         ? `Adjacency reaches FULL state as Hello and Dead timer parameters match`
@@ -844,37 +840,37 @@ const bgpTemplates: DynamicTemplate[] = [
         p2.weight = p1Wins ? 50 : 200;
         p1.lp = p1Wins ? 100 : 300;
         p2.lp = p1Wins ? 300 : 100;
-        reason = `Highest Weight (${p1Wins ? p1.weight : p2.weight} > ${p1Wins ? p2.weight : p1.weight}) takes precedence over Local Preference`;
+        reason = `Highest Weight (${p1Wins ? p1.weight : p2.weight}) takes precedence over Local Preference`;
       } else if (decidingStep === 'local-pref') {
         p1.lp = p1Wins ? 250 : 100;
         p2.lp = p1Wins ? 100 : 250;
         p1.asPath = p1Wins ? '65010 65020 65200' : '65200';
         p2.asPath = p1Wins ? '65200' : '65010 65020 65200';
-        reason = `Highest Local Preference (${p1Wins ? p1.lp : p2.lp} > ${p1Wins ? p2.lp : p1.lp}) is evaluated prior to AS_PATH`;
+        reason = `Highest Local Preference (${p1Wins ? p1.lp : p2.lp}) is evaluated before AS_PATH`;
       } else if (decidingStep === 'as-path') {
         p1.asPath = p1Wins ? '65200' : '65010 65030 65200';
         p2.asPath = p1Wins ? '65010 65030 65200' : '65200';
         p1.origin = p1Wins ? 'incomplete' : 'IGP';
         p2.origin = p1Wins ? 'IGP' : 'incomplete';
-        reason = `Shortest AS_PATH length breaks the tie before Origin code evaluation`;
+        reason = `Shortest AS_PATH breaks the tie before Origin evaluation`;
       } else if (decidingStep === 'origin') {
         p1.origin = p1Wins ? 'IGP' : 'incomplete';
         p2.origin = p1Wins ? 'incomplete' : 'IGP';
         p1.med = p1Wins ? 500 : 10;
         p2.med = p1Wins ? 10 : 500;
-        reason = `Lowest Origin attribute (IGP preferred over incomplete) is evaluated at step 5`;
+        reason = `Lowest Origin code (IGP over incomplete) breaks the tie`;
       } else if (decidingStep === 'med') {
         p1.med = p1Wins ? 10 : 150;
         p2.med = p1Wins ? 150 : 10;
         p1.type = p1Wins ? 'internal' : 'external';
         p2.type = p1Wins ? 'external' : 'internal';
-        reason = `Lowest MED attribute from the same neighboring autonomous system breaks the tie`;
+        reason = `Lowest MED from the same neighbor AS breaks the tie`;
       } else {
         p1.type = p1Wins ? 'external' : 'internal';
         p2.type = p1Wins ? 'internal' : 'external';
         p1.igpMetric = p1Wins ? 80 : 5;
         p2.igpMetric = p1Wins ? 5 : 80;
-        reason = `eBGP path selection takes precedence over iBGP learned routes prior to IGP metric comparison`;
+        reason = `eBGP routes take precedence over iBGP before IGP metric`;
       }
 
       const winnerLabel = p1Wins ? 'Path #1' : 'Path #2';
@@ -917,32 +913,32 @@ const bgpTemplates: DynamicTemplate[] = [
           from: 'an RR Client',
           to: 'other RR Clients AND Non-Client iBGP peers',
           reflected: true,
-          detail: 'appends ORIGINATOR_ID and prepends its CLUSTER_ID to CLUSTER_LIST',
+          detail: 'with ORIGINATOR_ID and CLUSTER_LIST updated',
         },
         {
           from: 'a Non-Client iBGP peer',
           to: 'another Non-Client iBGP peer',
           reflected: false,
-          detail: 'blocks reflection between non-client peers per standard iBGP split-horizon rules',
+          detail: 'due to iBGP non-client split-horizon rules',
         },
         {
           from: 'a Non-Client iBGP peer',
           to: 'an RR Client',
           reflected: true,
-          detail: 'reflects route to clients attaching appropriate ORIGINATOR_ID and CLUSTER_LIST attributes',
+          detail: 'to clients with ORIGINATOR_ID and CLUSTER_LIST attached',
         },
       ];
       const sc = pick(scenarios);
       const correctText = sc.reflected
-        ? `Route is reflected while ${sc.detail}`
-        : `Route is suppressed as the route reflector ${sc.detail}`;
+        ? `Route is reflected ${sc.detail}`
+        : `Route is suppressed ${sc.detail}`;
 
       const distractors = [
         sc.reflected
-          ? `Route is suppressed as route reflectors block all inter-client path advertisements`
+          ? `Route is suppressed because route reflectors block inter-client advertisements`
           : `Route is reflected to all peers regardless of client status or peering type`,
-        `Route is reflected with the route reflector autonomous system identifier prepended to the path`,
-        `Route is reflected only when explicit next-hop-self modification is enabled on the peering session`,
+        `Route is reflected with the route reflector AS number prepended to AS_PATH`,
+        `Route is reflected only when next-hop-self is configured on the session`,
       ];
       const { options, correctOptionIds } = buildOptions(correctText, distractors);
 
@@ -977,7 +973,6 @@ const vrfTemplates: DynamicTemplate[] = [
       const rtExp = randInt(100, 199);
       const matches = Math.random() > 0.5;
       const rtImp = matches ? rtExp : rtExp + 100;
-      const prefix = `10.${randInt(50, 99)}.0.0/24`;
 
       const correctText = matches
         ? `Imported successfully as route target export matches VRF_DEST import configuration`
@@ -1014,8 +1009,6 @@ const vrfTemplates: DynamicTemplate[] = [
     variantKey: 'vrf-interface-ip',
     sectionSlots: ['s1'],
     generate: (sectionId) => {
-      const vrfName = pick(['VRF_FINANCE', 'VRF_PCI', 'VRF_CORP', 'VRF_IOT']);
-      const ip = `10.${randInt(10, 90)}.1.1`;
       const correctText = `Cisco IOS-XE automatically purges interface IP address configuration upon VRF assignment`;
       const distractors = [
         `Interface IP address configuration is retained and automatically migrated to the target routing table`,
@@ -1888,7 +1881,226 @@ const assuranceTemplates: DynamicTemplate[] = [
   },
 ];
 // ===========================================================================
-// Registry across all 18 ENARSI + 20 CCNA topics
+// 19. bfd-operations
+// ===========================================================================
+const bfdTemplates: DynamicTemplate[] = [
+  {
+    variantKey: 'bfd-detect-math',
+    sectionSlots: ['s2', 's3'],
+    generate: (sectionId) => {
+      const localTx = pick([50, 100, 150]);
+      const localRx = pick([50, 75, 100]);
+      const peerTx = pick([75, 100, 200]);
+      const peerRx = pick([100, 150, 250]);
+      const localMult = pick([3, 4]);
+      const peerMult = pick([3, 5]);
+
+      const localDetectMs = Math.max(localTx, peerRx) * peerMult;
+      const wrongSameSide = Math.max(localTx, localRx) * localMult;
+      const wrongMinSide = Math.min(localTx, peerRx) * peerMult;
+      const wrongSum = (localTx + peerRx) * peerMult;
+      const wrongPeerSide = Math.max(peerTx, localRx) * localMult;
+      const wrongSingleInterval = Math.max(localTx, peerRx);
+
+      const correctText = `Session forms Up with ${localDetectMs} ms remote failure detection.`;
+      const candidateMs = [
+        wrongSameSide,
+        wrongMinSide,
+        wrongSum,
+        wrongPeerSide,
+        wrongSingleInterval,
+        localDetectMs + 100,
+        localDetectMs + 200,
+      ];
+      const uniqueWrongMs: number[] = [];
+      for (const ms of candidateMs) {
+        if (ms !== localDetectMs && !uniqueWrongMs.includes(ms)) {
+          uniqueWrongMs.push(ms);
+        }
+        if (uniqueWrongMs.length === 2) break;
+      }
+      const distractors = [
+        `Session stays Down because mismatched TX and RX timers prevent peering.`,
+        `Session forms Up with ${uniqueWrongMs[0]} ms remote failure detection.`,
+        `Session forms Up with ${uniqueWrongMs[1]} ms remote failure detection.`,
+      ];
+      const { options, correctOptionIds } = buildOptions(correctText, distractors);
+
+      return {
+        id: nextDynamicId('bfd-operations', 'detect-math'),
+        certId: 'ccnp-enarsi',
+        topicId: 'bfd-operations',
+        sectionId,
+        conceptTag: 'BFD Timer Negotiation & Multiplier',
+        isDynamic: true,
+        scope: 'protocol-mechanics',
+        format: 'cli-analysis',
+        difficulty: 'Exam-Level',
+        prompt: `R1 advertises Desired Min TX ${localTx} ms, Required Min RX ${localRx} ms, and Detect Mult ${localMult}. R2 advertises Desired Min TX ${peerTx} ms, Required Min RX ${peerRx} ms, and Detect Mult ${peerMult}. How does R1-to-R2 detection behave?`,
+        options,
+        correctOptionIds,
+        explanation: `Unlike OSPF, mismatched BFD timers still reach Up. R1 transmits at max(local Desired Min TX ${localTx} ms, remote Required Min RX ${peerRx} ms) = ${Math.max(localTx, peerRx)} ms, and R2 declares failure after ${peerMult} missed intervals (${localDetectMs} ms).`,
+        commandOrRfcRef: 'RFC 5880 §6.8.7 — Detection Time Calculation',
+      };
+    },
+  },
+  {
+    variantKey: 'bfd-troubleshoot',
+    sectionSlots: ['s1', 's5'],
+    generate: (sectionId) => {
+      const scenarios = [
+        {
+          symptom: 'Async UDP 3784 control packets reach the peer, yet Echo mode drops with Diag 2 under strict uRPF',
+          answer: 'Configure no bfd echo on the interface to use Async mode only.',
+          wrongs: [
+            'Lower bfd slow-timers to 50 ms so Echo bypasses uRPF checks.',
+            'Switch single-hop BFD to UDP port 4784 for Echo packet delivery.',
+            'Disable ip cef on the interface so Echo frames bypass FIB checks.',
+          ],
+          tag: 'BFD Echo Mode & Strict uRPF',
+          ref: 'RFC 5881 / IOS-XE no bfd echo',
+        },
+        {
+          symptom: 'bfd interval 50 min_rx 50 multiplier 3 is applied on Gi0/1, yet show bfd neighbors is empty',
+          answer: 'Enable BFD under a routing protocol client such as ip ospf bfd.',
+          wrongs: [
+            'Set bfd slow-timers 50 globally so the interface initiates probing.',
+            'Enable bfd echo manually on the interface to start neighbor discovery.',
+            'Add bfd map ipv4 for the directly connected subnet on Gi0/1.',
+          ],
+          tag: 'BFD Client Registration',
+          ref: 'IOS-XE Protocol Client Registration',
+        },
+      ];
+      const chosen = pick(scenarios);
+      const { options, correctOptionIds } = buildOptions(chosen.answer, chosen.wrongs);
+
+      return {
+        id: nextDynamicId('bfd-operations', 'troubleshoot'),
+        certId: 'ccnp-enarsi',
+        topicId: 'bfd-operations',
+        sectionId,
+        conceptTag: chosen.tag,
+        isDynamic: true,
+        scope: 'cli-commands',
+        format: 'scenario',
+        difficulty: 'Exam-Level',
+        prompt: `An engineer observes the following single-hop BFD issue on an IOS-XE router: ${chosen.symptom}. Which corrective action resolves the issue?`,
+        options,
+        correctOptionIds,
+        explanation: `${chosen.answer}`,
+        commandOrRfcRef: chosen.ref,
+      };
+    },
+  },
+];
+
+// ===========================================================================
+// 20. catalyst-center-assurance
+// ===========================================================================
+const catalystCenterTemplates: DynamicTemplate[] = [
+  {
+    variantKey: 'catcenter-telemetry-ports',
+    sectionSlots: ['s1', 's5'],
+    generate: (sectionId) => {
+      const cases = [
+        {
+          issue: 'Application Experience dashboards remain empty while SNMP health scores still update',
+          answer: 'Permit Flexible NetFlow UDP 6007 to the Catalyst Center VIP.',
+          wrongs: [
+            'Permit SNMP Trap UDP 162 from managed switches to Catalyst Center.',
+            'Permit NETCONF TCP 830 inbound from the switches to Catalyst Center.',
+            'Permit ISE pxGrid TCP 8910 between the switches and Catalyst Center.',
+          ],
+          tag: 'Catalyst Center NetFlow UDP 6007',
+          ref: 'Catalyst Center Telemetry Ports (UDP 6007)',
+        },
+        {
+          issue: 'Streaming telemetry subscriptions remain stuck in Connecting on Catalyst 9300 switches',
+          answer: 'Permit gRPC TLS TCP 25103 and verify the DNAC-CA trustpoint cert.',
+          wrongs: [
+            'Permit Syslog UDP 514 and enable logging trap informational globally.',
+            'Permit iCAP gRPC TCP 32626 and disable netconf-yang on the switches.',
+            'Permit SNMP UDP 161 and switch the site telemetry profile to SNMPv2c.',
+          ],
+          tag: 'Catalyst Center MDT TCP 25103',
+          ref: 'show telemetry connection all (TCP 25103)',
+        },
+      ];
+      const chosen = pick(cases);
+      const { options, correctOptionIds } = buildOptions(chosen.answer, chosen.wrongs);
+
+      return {
+        id: nextDynamicId('catalyst-center-assurance', 'telemetry-ports'),
+        certId: 'ccnp-enarsi',
+        topicId: 'catalyst-center-assurance',
+        sectionId,
+        conceptTag: chosen.tag,
+        isDynamic: true,
+        scope: 'protocol-mechanics',
+        format: 'scenario',
+        difficulty: 'Exam-Level',
+        prompt: `In Cisco Catalyst Center Assurance, ${chosen.issue}. Which action addresses the root cause?`,
+        options,
+        correctOptionIds,
+        explanation: `${chosen.answer}`,
+        commandOrRfcRef: chosen.ref,
+      };
+    },
+  },
+  {
+    variantKey: 'catcenter-pathtrace-health',
+    sectionSlots: ['s2', 's4'],
+    generate: (sectionId) => {
+      const scenarios = [
+        {
+          need: 'determine whether an extended Layer 4 ACL permits or denies return traffic on an asymmetric path',
+          answer: 'Run a second reverse Path Trace with full 5-tuple ports and ACL Trace.',
+          wrongs: [
+            'Enable Interface Stats and QoS Stats on the original forward Path Trace.',
+            'Replace the endpoint source IP with a router loopback interface address.',
+            'Run a single forward Path Trace omitting protocol and port parameters.',
+          ],
+          tag: 'Path Trace 5-Tuple & Asymmetric Flow',
+          ref: 'Catalyst Center Path Trace ACL-TRACE',
+        },
+        {
+          need: 'interpret a Catalyst 9300 switch showing Health Score 0 (Grey) in Network Health',
+          answer: 'Inspect Inventory reachability, SNMP/CLI credentials, and telemetry.',
+          wrongs: [
+            'Treat Score 0 as Fair degradation caused by moderate interface errors.',
+            'Clear the 14-day Network Time Travel cache on the Device 360 dashboard.',
+            'Disable Machine Reasoning Engine workflows on the Assurance settings tab.',
+          ],
+          tag: 'Assurance Health Score 0 (No Data)',
+          ref: 'Catalyst Center Health Score Scale (0-10)',
+        },
+      ];
+      const chosen = pick(scenarios);
+      const { options, correctOptionIds } = buildOptions(chosen.answer, chosen.wrongs);
+
+      return {
+        id: nextDynamicId('catalyst-center-assurance', 'pathtrace-health'),
+        certId: 'ccnp-enarsi',
+        topicId: 'catalyst-center-assurance',
+        sectionId,
+        conceptTag: chosen.tag,
+        isDynamic: true,
+        scope: 'cli-commands',
+        format: 'single-choice',
+        difficulty: 'Standard',
+        prompt: `An engineer using Cisco Catalyst Center Assurance needs to ${chosen.need}. What is the appropriate action?`,
+        options,
+        correctOptionIds,
+        explanation: `${chosen.answer}`,
+        commandOrRfcRef: chosen.ref,
+      };
+    },
+  },
+];
+
+// ===========================================================================
+// Registry across all 20 ENARSI + 20 CCNA topics
 // ===========================================================================
 export const TOPIC_TEMPLATE_REGISTRY: Record<string, DynamicTemplate[]> = {
   'ad-route-selection': adTemplates,
@@ -1900,6 +2112,7 @@ export const TOPIC_TEMPLATE_REGISTRY: Record<string, DynamicTemplate[]> = {
   'ospf-advanced': ospfTemplates,
   'bgp-advanced': bgpTemplates,
   'vrf-lite': vrfTemplates,
+  'bfd-operations': bfdTemplates,
   'mpls-operations': mplsTemplates,
   'mpls-l3vpn': l3vpnTemplates,
   'dmvpn-architecture': dmvpnTemplates,
@@ -1909,6 +2122,7 @@ export const TOPIC_TEMPLATE_REGISTRY: Record<string, DynamicTemplate[]> = {
   'device-management': mgmtTemplates,
   'dhcp-ipv4-ipv6': dhcpTemplates,
   'network-assurance-troubleshooting': assuranceTemplates,
+  'catalyst-center-assurance': catalystCenterTemplates,
   ...CCNA_TOPIC_TEMPLATE_REGISTRY,
 };
 

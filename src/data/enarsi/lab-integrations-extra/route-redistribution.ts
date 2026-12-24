@@ -1,0 +1,211 @@
+import type { LabIntegrationModule } from '@/types/lab';
+
+export const EXT_INT_ROUTE_REDISTRIBUTION: LabIntegrationModule[] = [
+  {
+    id: 'int-1-4x1-6-eigrp-wide-metric-seed',
+    requiredMasteredTopicId: 'eigrp-advanced',
+    requiredTopicTitle: 'EIGRP Classic & Named Mode',
+    requiredBlueprintCode: '1.6',
+    applicableToTopicIds: ['route-redistribution'],
+    title: 'EIGRP Named Mode `topology base` 5-Tuple Seed Metrics & Wide TLV 0x0603',
+    summary:
+      'Configures explicit 5-tuple seed metrics inside EIGRP Named Mode `topology base` on R2-ASBR-Primary (delay 10) and R3-ASBR-Backup (delay 200) to inject OSPF internal and external prefixes (`172.30.50.0/24`) as 64-bit Wide Metric `0x0603` TLVs (`D EX`, AD 170) with deterministic Successor/FS preference on R1-EIGRP-HQ.',
+    topologyImpact:
+      'Differentiates EIGRP Named Mode `topology base` seed delays between `R2-ASBR-Primary` and `R3-ASBR-Backup` so `R1-EIGRP-HQ` selects `R2-ASBR-Primary` as Successor and scales 64-bit Wide Metrics via `metric rib-scale 128`.',
+    addedDevices: [],
+    addedLinks: [],
+    addedLinkOverlays: [
+      {
+        source: 'r1',
+        target: 'r2',
+        protocolBadge: 'Wide 0x0603 (Primary)',
+        color: 'blue',
+        highlight: true,
+      },
+      {
+        source: 'r1',
+        target: 'r3',
+        protocolBadge: 'D EX Delay 200 (FS)',
+        color: 'cyan',
+      },
+    ],
+    addedNodeBadges: [
+      {
+        device: 'r1',
+        label: 'Named rib-scale 128',
+        color: 'blue',
+      },
+      {
+        device: 'r2',
+        label: 'Seed Delay 10',
+        color: 'blue',
+      },
+      {
+        device: 'r3',
+        label: 'Seed Delay 200',
+        color: 'cyan',
+      },
+    ],
+    configSnippets: [
+      {
+        device: 'r2',
+        commands: [
+          'router eigrp HQ_NAMED',
+          ' address-family ipv4 unicast autonomous-system 100',
+          '  topology base',
+          '   default-metric 100000 10 255 1 1500',
+          '   metric rib-scale 128',
+          '   redistribute ospf 1 match internal external 1 external 2',
+          '  exit-af-topology',
+          ' exit-address-family',
+        ],
+      },
+      {
+        device: 'r3',
+        commands: [
+          'router eigrp HQ_NAMED',
+          ' address-family ipv4 unicast autonomous-system 100',
+          '  topology base',
+          '   default-metric 100000 200 255 1 1500',
+          '   metric rib-scale 128',
+          '   redistribute ospf 1 match internal external 1 external 2',
+          '  exit-af-topology',
+          ' exit-address-family',
+        ],
+      },
+      {
+        device: 'r1',
+        commands: [
+          'router eigrp HQ_NAMED',
+          ' address-family ipv4 unicast autonomous-system 100',
+          '  topology base',
+          '   metric rib-scale 128',
+          '  exit-af-topology',
+          ' exit-address-family',
+        ],
+      },
+    ],
+    verificationCommands: [
+      'show eigrp address-family ipv4 topology 172.30.50.0/24',
+      'show ip route eigrp',
+      'show ip protocols | section eigrp',
+    ],
+    troubleshootingTwist:
+      'Configuring `redistribute ospf 1` inside `topology base` without `default-metric` or an inline 5-tuple `metric` encodes infinite delay (`0xFFFFFFFF`) in Wide Metric TLV `0x0603` and installs zero `D EX` routes on R1-EIGRP-HQ, while attempting to enter `redistribute` directly under `address-family` fails IOS-XE parser validation.',
+  },
+  {
+    id: 'int-1-4x1-3-dual-asbr-route-tag-shield',
+    requiredMasteredTopicId: 'loop-prevention',
+    requiredTopicTitle: 'Loop Prevention Mechanisms',
+    requiredBlueprintCode: '1.3',
+    applicableToTopicIds: ['route-redistribution'],
+    title: 'Dual-ASBR Symmetric Route-Tag Shield & External AD Boundary Guard',
+    summary:
+      'Protects two-way redistribution across R2-ASBR-Primary and R3-ASBR-Backup by stamping domain origin tags (`tag 100` into OSPF Type-5 LSAs, `tag 110` into EIGRP Named Mode External TLVs), denying tagged re-entry on sibling ASBRs, and pairing `distance ospf external 175` to prevent AD-inversion path flips.',
+    topologyImpact:
+      'Enforces bidirectional tag filtering (`100`/`110`) and external AD alignment (`175 > 170`) across both `R2-ASBR-Primary` and `R3-ASBR-Backup` between EIGRP Named Mode (`10.40.10.0/24`) and OSPF Area 0 (`172.30.50.0/24`).',
+    addedDevices: [],
+    addedLinks: [],
+    addedLinkOverlays: [
+      {
+        source: 'r2',
+        target: 'r4',
+        protocolBadge: 'Set Tag 100 / Deny 110',
+        color: 'emerald',
+        highlight: true,
+      },
+      {
+        source: 'r3',
+        target: 'r4',
+        protocolBadge: 'Set Tag 100 / Deny 110',
+        color: 'emerald',
+        highlight: true,
+      },
+      {
+        source: 'r1',
+        target: 'r2',
+        protocolBadge: 'Set Tag 110 / Deny 100',
+        color: 'violet',
+      },
+      {
+        source: 'r1',
+        target: 'r3',
+        protocolBadge: 'Set Tag 110 / Deny 100',
+        color: 'violet',
+      },
+    ],
+    addedNodeBadges: [
+      {
+        device: 'r2',
+        label: 'Tag Shield + AD 175',
+        color: 'emerald',
+      },
+      {
+        device: 'r3',
+        label: 'Tag Shield + AD 175',
+        color: 'emerald',
+      },
+    ],
+    configSnippets: [
+      {
+        device: 'r2',
+        commands: [
+          'route-map RM_TAG_EIGRP_TO_OSPF deny 10',
+          ' match tag 110',
+          'route-map RM_TAG_EIGRP_TO_OSPF permit 20',
+          ' set tag 100',
+          ' set metric-type type-1',
+          '!',
+          'route-map RM_TAG_OSPF_TO_EIGRP deny 10',
+          ' match tag 100',
+          'route-map RM_TAG_OSPF_TO_EIGRP permit 20',
+          ' set tag 110',
+          '!',
+          'router ospf 1',
+          ' redistribute eigrp 100 subnets route-map RM_TAG_EIGRP_TO_OSPF',
+          ' distance ospf external 175',
+          '!',
+          'router eigrp HQ_NAMED',
+          ' address-family ipv4 unicast autonomous-system 100',
+          '  topology base',
+          '   redistribute ospf 1 metric 100000 10 255 1 1500 route-map RM_TAG_OSPF_TO_EIGRP',
+          '  exit-af-topology',
+          ' exit-address-family',
+        ],
+      },
+      {
+        device: 'r3',
+        commands: [
+          'route-map RM_TAG_EIGRP_TO_OSPF deny 10',
+          ' match tag 110',
+          'route-map RM_TAG_EIGRP_TO_OSPF permit 20',
+          ' set tag 100',
+          ' set metric-type type-1',
+          '!',
+          'route-map RM_TAG_OSPF_TO_EIGRP deny 10',
+          ' match tag 100',
+          'route-map RM_TAG_OSPF_TO_EIGRP permit 20',
+          ' set tag 110',
+          '!',
+          'router ospf 1',
+          ' redistribute eigrp 100 subnets route-map RM_TAG_EIGRP_TO_OSPF',
+          ' distance ospf external 175',
+          '!',
+          'router eigrp HQ_NAMED',
+          ' address-family ipv4 unicast autonomous-system 100',
+          '  topology base',
+          '   redistribute ospf 1 metric 100000 200 255 1 1500 route-map RM_TAG_OSPF_TO_EIGRP',
+          '  exit-af-topology',
+          ' exit-address-family',
+        ],
+      },
+    ],
+    verificationCommands: [
+      'show ip ospf database external 10.40.10.0',
+      'show eigrp address-family ipv4 topology 172.30.50.0/24',
+      'show route-map RM_TAG_EIGRP_TO_OSPF',
+    ],
+    troubleshootingTwist:
+      'Adding `summary-address 10.40.0.0 255.255.0.0` under OSPF on R2-ASBR-Primary without an explicit `tag 100` parameter resets the generated Type-5 LSA `External Route Tag` to `0`, letting R3-ASBR-Backup bypass `match tag 100` and re-inject the summary back into EIGRP Named Mode as a routing loop.',
+  },
+];

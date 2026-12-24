@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import { Badge } from '@/components/ui/Badge';
 import { ProgressRing } from '@/components/ui/ProgressRing';
-import { CERTIFICATIONS, getTopicsForCert } from '@/data';
+import { CERTIFICATIONS } from '@/data/certifications';
 import { useStudyStore } from '@/lib/store';
 import { cn, formatDuration, getProtocolBadgeClasses } from '@/lib/utils';
 import type { CertificationLevel, CertificationMeta, VendorId } from '@/types/certification';
@@ -164,15 +164,13 @@ export function CertSelectorGrid() {
       ) : (
         <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
           {filteredCertifications.map((cert) => {
-            const topics = getTopicsForCert(cert.id);
-            const topicIds = topics.map((t) => t.id);
+            const topicIds = cert.domains.flatMap((d) => d.topicIds);
             const progress = hydrated
               ? getCertProgress(topicIds)
               : { completed: 0, total: topicIds.length, percent: 0 };
 
             const isActive = cert.status === 'active';
             const isPreview = cert.status === 'preview';
-            const isPlanned = cert.status === 'planned';
 
             return (
               <article
@@ -228,8 +226,8 @@ export function CertSelectorGrid() {
                     <span className="inline-flex items-center gap-1.5">
                       <Layers className="h-3.5 w-3.5 text-zinc-400" />
                       {cert.domains.length} domains
-                      {isActive && topics.length > 0
-                        ? ` · ${topics.length} subjects`
+                      {isActive && topicIds.length > 0
+                        ? ` · ${topicIds.length} subjects`
                         : ''}
                     </span>
                     <span className="inline-flex items-center gap-1.5">

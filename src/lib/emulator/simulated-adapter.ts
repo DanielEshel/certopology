@@ -32,6 +32,7 @@ const ENARSI_L3_CORE: TopologyGraph = {
     'ospf-advanced',
     'bgp-advanced',
     'vrf-lite',
+    'bfd-operations',
   ],
   nodes: [
     {
@@ -2226,6 +2227,7 @@ const ENARSI_SEC_SERVICES: TopologyGraph = {
     'device-management',
     'dhcp-ipv4-ipv6',
     'network-assurance-troubleshooting',
+    'catalyst-center-assurance',
   ],
   nodes: [
     {

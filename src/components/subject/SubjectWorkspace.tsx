@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import {
   AlertTriangle,
@@ -8,6 +9,7 @@ import {
   Bookmark,
   BookOpen,
   BookOpenCheck,
+  Bot,
   ChevronLeft,
   ChevronRight,
   Circle,
@@ -15,7 +17,7 @@ import {
   FlaskConical,
 } from 'lucide-react';
 import type { CertificationMeta, ExamDomainMeta } from '@/types/certification';
-import type { Topic } from '@/types/curriculum';
+import type { Topic, TopicNavRef } from '@/types/curriculum';
 import { getIntegrationsForTopic } from '@/lib/lab-builder';
 import { useStudyStore } from '@/lib/store';
 import {
@@ -23,9 +25,35 @@ import {
   getDifficultyBadgeClasses,
   getProtocolBadgeClasses,
 } from '@/lib/utils';
-import { DynamicLabBuilder } from '@/components/lab/DynamicLabBuilder';
-import { ScopedQuizRunner } from '@/components/quiz/ScopedQuizRunner';
 import { DeepDiveView } from './DeepDiveView';
+
+const DynamicLabBuilder = dynamic(
+  () =>
+    import('@/components/lab/DynamicLabBuilder').then(
+      (mod) => mod.DynamicLabBuilder
+    ),
+  {
+    loading: () => (
+      <div className="rounded-xl border border-zinc-200 bg-white p-8 text-center text-sm text-zinc-500 dark:border-zinc-800 dark:bg-zinc-900/70 dark:text-zinc-400">
+        Loading interactive lab builder...
+      </div>
+    ),
+  }
+);
+
+const ScopedQuizRunner = dynamic(
+  () =>
+    import('@/components/quiz/ScopedQuizRunner').then(
+      (mod) => mod.ScopedQuizRunner
+    ),
+  {
+    loading: () => (
+      <div className="rounded-xl border border-zinc-200 bg-white p-8 text-center text-sm text-zinc-500 dark:border-zinc-800 dark:bg-zinc-900/70 dark:text-zinc-400">
+        Loading scoped quiz engine...
+      </div>
+    ),
+  }
+);
 
 export type WorkspaceTab = 'deep-dive' | 'quiz' | 'lab';
 
@@ -33,8 +61,8 @@ export interface SubjectWorkspaceProps {
   cert: CertificationMeta;
   domain?: ExamDomainMeta;
   topic: Topic;
-  allTopics: Topic[];
-  relatedTopics: Topic[];
+  allTopics: TopicNavRef[];
+  relatedTopics: TopicNavRef[];
   initialTab?: WorkspaceTab;
   initialSectionId?: string;
 }
@@ -284,6 +312,15 @@ export function SubjectWorkspace({
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              <Link
+                href={`/ai?topic=${topic.id}`}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50/70 px-3 py-1.5 text-xs font-semibold text-blue-700 transition-colors hover:bg-blue-100 dark:border-blue-900/60 dark:bg-blue-950/35 dark:text-blue-300 dark:hover:bg-blue-950/60"
+                title="Get token-efficient Markdown/JSON URLs for web-based AI models (Gemini, ChatGPT, Claude)"
+              >
+                <Bot className="h-3.5 w-3.5" />
+                <span>AI Export</span>
+              </Link>
+
               <button
                 type="button"
                 onClick={() => toggleTopicBookmarked(topic.id)}

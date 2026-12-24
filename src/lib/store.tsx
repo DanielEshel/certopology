@@ -10,8 +10,6 @@ import React, {
   useState,
 } from 'react';
 import { doc, getDoc, onSnapshot, setDoc, type Unsubscribe } from 'firebase/firestore';
-import { ENARSI_TOPICS } from '@/data/enarsi';
-import { CCNA_TOPICS } from '@/data/ccna';
 import { normalizeEmail } from '@/lib/app-env';
 import { useAuth } from '@/lib/auth';
 import { DEFAULT_EMULATOR_CONFIG } from '@/lib/emulator';
@@ -24,8 +22,6 @@ import type {
   TopicMasteryStatus,
 } from '@/types/quiz';
 import type { EmulatorConnectionConfig } from '@/types/topology';
-
-const ALL_TOPICS = [...ENARSI_TOPICS, ...CCNA_TOPICS];
 
 const STORAGE_KEY = 'certopology-study-v2';
 const LEGACY_STORAGE_KEY = 'certopology-study-v1';
@@ -46,9 +42,6 @@ export function scoreToSectionStatus(scorePercent: number): SectionMasteryStatus
   return 'unfinished';
 }
 
-const TOPIC_SECTION_IDS = new Map<string, string[]>(
-  ALL_TOPICS.map((topic) => [topic.id, topic.sections.map((section) => section.id)])
-);
 
 interface PersistedStudyState {
   sectionProgress: Record<string, SectionProgressRecord>;
@@ -322,7 +315,13 @@ function isStaticQuestionId(questionId: string): boolean {
   );
 }
 
-export function StudyProvider({ children }: { children: React.ReactNode }) {
+export function StudyProvider({
+  children,
+  topicSectionIds = {},
+}: {
+  children: React.ReactNode;
+  topicSectionIds?: Record<string, string[]>;
+}) {
   const { user, canAccessApp } = useAuth();
   const [hydrated, setHydrated] = useState(false);
   const [state, setState] = useState<PersistedStudyState>(DEFAULT_STUDY_STATE);
@@ -547,17 +546,19 @@ export function StudyProvider({ children }: { children: React.ReactNode }) {
   }, [hydrated, user, canAccessApp, writeProgressToCloud]);
 
   const masteredTopicIds = useMemo(() => {
-    return ALL_TOPICS.filter(
-      (topic) =>
-        topic.sections.length > 0 &&
-        topic.sections.every(
-          (section) =>
-            state.sectionProgress[section.id]?.status === 'mastered' &&
-            (state.sectionProgress[section.id]?.bestScorePercent ?? 0) >=
-              MASTERY_THRESHOLD_PERCENT
-        )
-    ).map((topic) => topic.id);
-  }, [state.sectionProgress]);
+    return Object.entries(topicSectionIds)
+      .filter(
+        ([, sectionIds]) =>
+          sectionIds.length > 0 &&
+          sectionIds.every(
+            (sectionId) =>
+              state.sectionProgress[sectionId]?.status === 'mastered' &&
+              (state.sectionProgress[sectionId]?.bestScorePercent ?? 0) >=
+                MASTERY_THRESHOLD_PERCENT
+          )
+      )
+      .map(([topicId]) => topicId);
+  }, [topicSectionIds, state.sectionProgress]);
 
   const toggleTopicBookmarked = useCallback(
     (topicId: string) => {
@@ -703,7 +704,7 @@ export function StudyProvider({ children }: { children: React.ReactNode }) {
 
   const getTopicStatus = useCallback(
     (topicId: string, sectionIds?: string[]): TopicStatusSummary => {
-      const targetIds = sectionIds ?? TOPIC_SECTION_IDS.get(topicId) ?? [];
+      const targetIds = sectionIds ?? topicSectionIds[topicId] ?? [];
       const totalSections = targetIds.length;
       if (totalSections === 0) {
         return {
@@ -757,7 +758,7 @@ export function StudyProvider({ children }: { children: React.ReactNode }) {
           attemptedCount > 0 ? Math.round(bestScoreSum / attemptedCount) : null,
       };
     },
-    [state.sectionProgress]
+    [state.sectionProgress, topicSectionIds]
   );
 
   const getWeakConcepts = useCallback(

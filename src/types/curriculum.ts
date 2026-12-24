@@ -201,3 +201,5 @@ export interface Topic {
   interactions: TopicInteraction[];
   labGuide: LabGuide;
 }
+
+export type TopicNavRef = Pick<Topic, 'id' | 'blueprintCode' | 'title'>;

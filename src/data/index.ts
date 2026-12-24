@@ -6,7 +6,7 @@ import { ENARSI_QUESTIONS } from './enarsi/questions';
 import { ENARSI_LAB_TOPOLOGY_PLANS } from './enarsi/lab-topologies';
 import { ENARSI_LAB_INTEGRATIONS } from './enarsi/lab-integrations';
 import { CCNA_TOPICS, getCcnaTopicById } from './ccna';
-import { CCNA_QUESTIONS, getCcnaQuestionsByTopicId } from './ccna/questions';
+import { CCNA_QUESTIONS } from './ccna/questions';
 import { CCNA_LAB_TOPOLOGY_PLANS } from './ccna/lab-topologies';
 import { CCNA_LAB_INTEGRATIONS } from './ccna/lab-integrations';
 

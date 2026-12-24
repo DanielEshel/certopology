@@ -28,6 +28,7 @@ import type {
   StudySection,
   Topic,
   TopicInteraction,
+  TopicNavRef,
 } from '@/types/curriculum';
 import type { SectionMasteryStatus } from '@/types/quiz';
 import { MASTERY_THRESHOLD_PERCENT, useStudyStore } from '@/lib/store';
@@ -40,8 +41,8 @@ import {
 
 export interface DeepDiveViewProps {
   topic: Topic;
-  allTopics: Topic[];
-  relatedTopics: Topic[];
+  allTopics: TopicNavRef[];
+  relatedTopics: TopicNavRef[];
   initialSectionId?: string;
   onVerifySection?: (sectionId: string, sectionHeading: string) => void;
   onStartWeaknessDrill?: (
@@ -381,7 +382,7 @@ export function DeepDiveView({
   const topicLookup = new Map(allTopics.map((t) => [t.id, t]));
   const prerequisiteTopics = topic.prerequisites
     .map((id) => topicLookup.get(id))
-    .filter((item): item is Topic => Boolean(item));
+    .filter((item): item is TopicNavRef => Boolean(item));
 
   const nonPrereqRelated = relatedTopics.filter(
     (rel) => !topic.prerequisites.includes(rel.id)

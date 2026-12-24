@@ -13,7 +13,7 @@ const PILLARS = [
     icon: BookOpen,
     title: 'Deep Protocol Lessons & Diagrams',
     description:
-      'Packet headers, edge cases, inter-equipment flows, and official Cisco docs across all 38 active CCNA & ENARSI subjects.',
+      'Packet headers, edge cases, inter-equipment flows, and official Cisco docs across all 40 active CCNA & ENARSI subjects.',
   },
   {
     icon: ShieldCheck,

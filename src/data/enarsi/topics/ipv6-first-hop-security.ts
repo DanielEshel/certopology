@@ -1496,7 +1496,7 @@ ipv6 nd raguard policy RAGUARD_HOST
 
 ipv6 nd raguard policy RAGUARD_ROUTER
  device-role router
- match ipv6 prefix-list VALID_LAN_PREFIX
+ match ra prefix-list VALID_LAN_PREFIX
  router-preference maximum medium
  managed-config-flag off
  other-config-flag on
@@ -1522,14 +1522,14 @@ interface GigabitEthernet1/0/1
       sampleOutput: `SW1# show ipv6 nd raguard policy RAGUARD_ROUTER
 Policy RAGUARD_ROUTER configuration:
 device-role router
-match ipv6 prefix-list VALID_LAN_PREFIX
+match ra prefix-list VALID_LAN_PREFIX
 router-preference maximum medium
 managed-config-flag off
 other-config-flag on
 Target: Gi1/0/1`,
       annotations: [
         { token: 'device-role host', explanation: 'Drops all inbound RAs and Redirects on client access ports.' },
-        { token: 'match ipv6 prefix-list', explanation: 'Permits RAs from the trusted uplink only if advertised prefixes match the authorized list.' },
+        { token: 'match ra prefix-list', explanation: 'Permits RAs from the trusted uplink only if advertised prefixes match the authorized list.' },
         { token: 'device-role client', explanation: 'Drops rogue DHCPv6 Advertise/Reply/Reconfigure messages originating from a client port.' },
       ],
     },
@@ -1538,9 +1538,9 @@ Target: Gi1/0/1`,
       title: 'IPv6 Snooping & Source Guard Binding Policy',
       mode: 'Global Config',
       syntax:
-        'ipv6 snooping policy <POLICY>\n tracking enable\n security-level {glean | inspect | guard}\nipv6 source-guard policy <POLICY>\n validate address',
+        'ipv6 snooping policy <POLICY>\n tracking enable\n security-level {glean | inspect | guard}\nipv6 source-guard policy <POLICY>\n validate address | no validate address + validate prefix',
       purpose:
-        'Populates the IPv6 ND/DHCPv6 binding table and drops spoofed IPv6 source packets on Layer 2 access ports.',
+        'Populates the IPv6 ND/DHCPv6 binding table and drops spoofed IPv6 source addresses or prefixes on Layer 2 access ports.',
       exampleConfig: `ipv6 snooping policy FHS_SNOOP_ACCESS
  security-level guard
  tracking enable
@@ -1550,8 +1550,13 @@ Target: Gi1/0/1`,
 ipv6 snooping policy FHS_SNOOP_TRUSTED
  trusted-port
 
+! Source Guard mode (default validate address checks exact /128 source)
 ipv6 source-guard policy FHS_SRC_GUARD
  validate address
+
+! Prefix Guard mode (mutually exclusive: disable validate address first)
+ipv6 source-guard policy FHS_PREFIX_GUARD
+ no validate address
  validate prefix
 
 interface GigabitEthernet1/0/10
@@ -1568,7 +1573,8 @@ DH 2001:DB8:10:1::105                       a41b.2233.4455   Gi1/0/10     10    
       annotations: [
         { token: 'security-level guard', explanation: 'Drops unauthorized NDP/RA messages and validates bindings (strictest mode over `glean` and `inspect`).' },
         { token: 'trusted-port', explanation: 'Marks the router uplink as trusted in the snooping policy so valid RAs/DHCPv6 replies populate bindings.' },
-        { token: 'validate address', explanation: 'Enforces Layer 2 source IPv6 filtering against the snooping binding table.' },
+        { token: 'validate address', explanation: 'Default Source Guard mode enforcing exact `/128` source IPv6 filtering against the snooping binding table.' },
+        { token: 'no validate address / validate prefix', explanation: 'Mutually exclusive Prefix Guard mode validating authorized source prefixes instead of individual `/128` addresses.' },
       ],
     },
   ],

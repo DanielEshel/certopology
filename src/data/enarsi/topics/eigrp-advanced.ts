@@ -73,6 +73,7 @@ export const eigrpAdvancedTopic: Topic = {
     'route-redistribution',
     'route-summarization',
     'dmvpn-architecture',
+    'bfd-operations',
   ],
   sections: [
     {
@@ -438,7 +439,7 @@ export const eigrpAdvancedTopic: Topic = {
           content: [
             'For two EIGRP routers to establish and maintain an adjacency, incoming Hello packets must satisfy four strict field checks. First, the `Autonomous System` field (`Bytes 18–19` of the Common Header) must match the receiving process. Second, all six K-values (`K1`–`K6`, `Bytes 4–9` of the `Parameter` TLV) must match identically; any discrepancy logs `%DUAL-5-NBRCHANGE: K-value mismatch`.',
             'Third, both neighbors must share the same primary IP subnet (verified by the IPv4 source address falling inside the receiving interface’s primary subnet mask, or valid link-local `FE80::` adjacency on the shared link for EIGRPv6); secondary IP addresses cannot form adjacencies. Fourth, if authentication is enabled, the `Authentication` TLV (`0x0002`) Key ID and cryptographic digest must verify successfully.',
-            'On Cisco IOS-XE, default `Hello` and `Hold` timers are `5` seconds / `15` seconds on Ethernet and high-speed links (> 1.544 Mbps), and `60` seconds / `180` seconds on multipoint NBMA interfaces at or below T1 (`1.544` Mbps). Crucially, EIGRP does not require matching Hello or Hold timers between peers because each router simply honors the `Hold Time` value advertised inside its neighbor’s `Parameter` TLV.',
+            'On Cisco IOS-XE, default `Hello` and `Hold` timers are `5` seconds / `15` seconds on Ethernet and high-speed links (> 1.544 Mbps), and `60` seconds / `180` seconds on multipoint NBMA interfaces at or below T1 (`1.544` Mbps). Unlike OSPF, EIGRP does not require matching Hello or Hold timers between peers because each router simply honors the `Hold Time` value advertised inside its neighbor’s `Parameter` TLV.',
           ],
           callout: {
             type: 'exam-trap',
@@ -998,7 +999,7 @@ export const eigrpAdvancedTopic: Topic = {
           heading: 'Classic Mode vs. Named Mode Configuration Hierarchy & IPv6',
           summary: 'Contrast fragmented Classic IPv4/IPv6 syntax against Named Mode’s unified address-family, af-interface, and topology base containers.',
           content: [
-            'Classic EIGRP fragments configuration across global `router eigrp <as>` (IPv4), `ipv6 router eigrp <as>` (IPv6), and individual interface subcommands (`ip summary-address eigrp`, `ip authentication mode eigrp`, `ip split-horizon eigrp`, `ip bandwidth-percent eigrp`). In Classic EIGRP for IPv6, there is no `network` statement; each interface joins the process via `ipv6 eigrp <as>` under interface configuration mode, and an explicit `eigrp router-id` is mandatory if the router lacks IPv4 addresses.',
+            'Classic EIGRP fragments configuration across global `router eigrp <as>` (IPv4), `ipv6 router eigrp <as>` (IPv6), and individual interface subcommands (`ip summary-address eigrp`, `ip authentication mode eigrp`, `ip split-horizon eigrp`, `ip bandwidth-percent eigrp`). Classic VRF instances live under `router eigrp <asn>` using `address-family ipv4 vrf <name> autonomous-system <vrf-asn>`. In Classic EIGRP for IPv6, there is no `network` statement; interfaces join via `ipv6 eigrp <as>`, and `ipv6 router eigrp <as>` starts administratively `shutdown` by default, requiring **`no shutdown`** plus `eigrp router-id` when no active IPv4 interfaces exist.',
             'Named Mode (`router eigrp <VIRTUAL-NAME>`) consolidates IPv4, IPv6, and VRF instances inside one hierarchical container with three sub-modes. Global settings (`network`, `eigrp router-id`, `eigrp stub`, `metric weights`) live under `address-family {ipv4 | ipv6} [vrf <name>] unicast autonomous-system <as>`. Interface parameters (`passive-interface`, `authentication`, `hello-interval`, `hold-time`, `split-horizon`, `next-hop-self`, `summary-address`, `bandwidth-percent`) belong inside `af-interface {default | <if>}`, while RIB and DUAL policy controls (`variance`, `maximum-paths`, `traffic-share`, `metric rib-scale`, `auto-summary`, `distribute-list`, `offset-list`, `redistribute`) live under `topology base`.',
             'In Named Mode’s `address-family ipv6 unicast`, all operational IPv6 interfaces participate automatically unless excluded with `shutdown` inside `af-interface` (or silenced from neighbor formation via `passive-interface`). Classic and Named Mode routers interoperate seamlessly on the same link.',
           ],
@@ -1006,7 +1007,8 @@ export const eigrpAdvancedTopic: Topic = {
             headers: ['Feature', 'Classic Mode', 'Named Mode (`router eigrp <NAME>`)'],
             rows: [
               ['CLI Structure', 'Separate IPv4/IPv6 router processes + interface commands', 'Single container: `address-family`, `af-interface`, `topology base`'],
-              ['IPv6 Activation', '`ipv6 router eigrp <as>` + interface `ipv6 eigrp <as>`', '`address-family ipv6 unicast autonomous-system <as>` (auto-enables interfaces)'],
+              ['IPv6 Activation', '`ipv6 router eigrp <as>` (requires `no shutdown` & `eigrp router-id`) + interface `ipv6 eigrp <as>`', '`address-family ipv6 unicast autonomous-system <as>` (auto-enables interfaces)'],
+              ['VRF Configuration', '`router eigrp <asn>` -> `address-family ipv4 vrf <name> autonomous-system <vrf-asn>`', '`router eigrp <NAME>` -> `address-family ipv4 vrf <name> unicast autonomous-system <as>`'],
               ['Metric Architecture', '32-bit Classic metrics (`10` Gbps cap)', '64-bit Wide Metrics (`65,536` scale, `metric rib-scale 128`)'],
               ['Authentication', 'MD5 key-chain only', 'MD5 key-chain or `HMAC-SHA-256` directly / key-chain'],
               ['Peer Compatibility', 'Interoperates with Named Mode peers seamlessly', 'Auto-scales down Wide Metrics when peering with Classic neighbors'],
@@ -1014,8 +1016,8 @@ export const eigrpAdvancedTopic: Topic = {
           },
           keyTakeaways: [
             'Named Mode places interface parameters in `af-interface` and RIB/DUAL policy commands in `topology base` under one `router eigrp <NAME>` block.',
-            'Classic EIGRP for IPv6 enables interfaces using `ipv6 eigrp <as>` directly in interface configuration mode (no `network` command).',
-            'Classic and Named Mode routers form neighbor adjacencies cleanly across mixed networks.',
+            'Classic EIGRP for IPv6 enables interfaces using `ipv6 eigrp <as>` and requires `no shutdown` (plus `eigrp router-id` if no IPv4 interfaces are up) under `ipv6 router eigrp <as>`.',
+            'Classic VRF EIGRP uses `address-family ipv4 vrf <name> autonomous-system <vrf-asn>` inside `router eigrp <asn>`.',
           ],
         },
         {
@@ -1097,6 +1099,50 @@ export const eigrpAdvancedTopic: Topic = {
             '`auto-summary` lives in router/`topology base` mode (`no auto-summary` by default in IOS-XE); manual CIDR summaries belong on interfaces/`af-interface`.',
             '`distribute-list` filters prefixes directly inbound or outbound between EIGRP peers.',
             '`offset-list` adds a fixed metric penalty to matching prefixes without modifying interface delay.',
+          ],
+        },
+        {
+          id: 'eigrp-advanced-s5-l7',
+          heading: 'Static EIGRP Neighbors & Unicast Peering',
+          summary: 'Configure unicast EIGRP peers in Classic and Named Mode and understand how static neighbor statements suppress multicast Hello processing.',
+          content: [
+            'By default, EIGRP discovers neighbors dynamically using multicast Hellos (`224.0.0.10` for IPv4, `FF02::A` for IPv6). In non-broadcast multi-access (`NBMA`) segments, restricted overlays, or security zones that disallow multicast control traffic, administrators can replace dynamic discovery with explicit unicast peering using static `neighbor` statements.',
+            'In Classic IPv4 EIGRP (`router eigrp <asn>`), configure `neighbor <ip-address> <interface>`, while Classic EIGRPv6 (`ipv6 router eigrp <asn>`) requires `neighbor <fe80::-link-local> <interface>` specifying the peer’s link-local address and local egress interface. Under Named Mode, configure `neighbor {<ipv4> | <fe80::>} <interface>` directly inside the corresponding IPv4 or IPv6 `address-family` container.',
+            'Configuring a static `neighbor` statement immediately disables both transmission and reception of EIGRP multicast packets (`224.0.0.10` or `FF02::A`) on that interface, tearing down any existing dynamic multicast adjacencies on the same segment. Because multicast processing stops completely, both sides of the peering must configure static `neighbor` statements symmetrically, and IPv6 static neighbors must always reference the peer’s `FE80::` link-local address with an explicit interface. Verify unicast peering status and multicast suppression with `show ip eigrp interfaces detail` and `show ip eigrp neighbors detail`.',
+          ],
+          comparisonTable: {
+            headers: [
+              'Mode / Address Family',
+              'Static Neighbor CLI Syntax',
+              'Multicast Impact on Interface',
+            ],
+            rows: [
+              [
+                'Classic IPv4 (`router eigrp <as>`)',
+                '`neighbor <peer-ipv4> <interface>`',
+                'Disables TX and RX of `224.0.0.10` on `<interface>`',
+              ],
+              [
+                'Classic IPv6 (`ipv6 router eigrp <as>`)',
+                '`neighbor <peer-fe80::> <interface>`',
+                'Disables TX and RX of `FF02::A` on `<interface>`',
+              ],
+              [
+                'Named Mode (`address-family`)',
+                '`neighbor {<peer-ipv4> | <peer-fe80::>} <interface>`',
+                'Disables TX and RX of multicast Hellos/Updates on `<interface>`',
+              ],
+            ],
+          },
+          callout: {
+            type: 'exam-trap',
+            title: 'Static Neighbor Drops Dynamic Multicast Peers on the Same Link',
+            body: 'Unlike OSPF `neighbor` statements on broadcast links (which are disallowed unless `non-broadcast` is set), adding a single EIGRP `neighbor` command on an Ethernet interface silently stops both sending and listening to `224.0.0.10` (`FF02::A`), dropping every dynamic neighbor on that shared segment.',
+          },
+          keyTakeaways: [
+            'Static EIGRP `neighbor` statements switch peering on the specified interface to pure unicast IP Protocol `88`.',
+            'Enabling one static `neighbor` disables both TX and RX of EIGRP multicast (`224.0.0.10` / `FF02::A`) on that interface, requiring symmetric static configuration on peers.',
+            'IPv6 static neighbors must specify the peer’s `FE80::` link-local address and local interface; verify with `show ip eigrp interfaces detail` and `show ip eigrp neighbors detail`.',
           ],
         },
       ],
@@ -1214,6 +1260,24 @@ export const eigrpAdvancedTopic: Topic = {
             'Configure `no ip split-horizon eigrp` and `no ip next-hop-self eigrp` on the Phase 2 hub `Tunnel0`, and verify `eigrp stub connected summary leak-map <name>` prefix matches via `show eigrp address-family ipv4 neighbors detail`.',
           relatedProtocol: 'EIGRP DMVPN & Stub (Parts 4 & 5)',
         },
+        {
+          title: 'Static EIGRP Neighbor Suppresses Multicast Hellos on Shared Segment',
+          triggerCondition: 'Configuring `neighbor <ip> <intf>` (or `neighbor <fe80::> <intf>` for IPv6) on only one side of a link, or on a shared LAN segment where other peers rely on multicast discovery.',
+          behavior:
+            'Configuring a static `neighbor` immediately stops both transmission and reception of multicast `224.0.0.10` (`FF02::A`) Hellos and Updates on that interface (see Part 5), dropping all dynamic peers on the segment and stalling asymmetric unicast peering.',
+          remediation:
+            'Configure static `neighbor` statements symmetrically on every participating peer on the segment (using `FE80::` link-local addresses for IPv6), or remove the static `neighbor` command to restore multicast adjacency discovery.',
+          relatedProtocol: 'EIGRP Static Neighbors (Part 5)',
+        },
+        {
+          title: 'Classic EIGRPv6 Process Left Administratively Shut Down (no shutdown Omitted)',
+          triggerCondition: 'Creating `ipv6 router eigrp <asn>` and applying `ipv6 eigrp <asn>` on interfaces without issuing `no shutdown` under the Classic IPv6 router process (or omitting `eigrp router-id` when no IPv4 interfaces are up).',
+          behavior:
+            'Classic `ipv6 router eigrp <asn>` defaults to administrative `shutdown` state on IOS-XE (see Part 5), so the process never sends or processes Hellos and stays invisible in `show ipv6 eigrp neighbors`.',
+          remediation:
+            'Enter `ipv6 router eigrp <asn>`, issue `no shutdown`, configure `eigrp router-id <32-bit-id>` if no active IPv4 interface exists, and confirm active interfaces with `show ipv6 eigrp interfaces`.',
+          relatedProtocol: 'Classic EIGRPv6 (Part 5)',
+        },
       ],
       keyTakeaways: [
         'Use `show ip protocols`, `show eigrp ... neighbors detail`, and `show ip eigrp topology all-links` to isolate Hello, RTP, and `RD < FD` failures rapidly.',
@@ -1323,6 +1387,49 @@ eigrp stub connected summary leak-map RM_STUB_LEAK
         {
           token: 'Suppressing queries',
           explanation: 'Confirms the upstream hub will never send DUAL Queries to this branch.',
+        },
+      ],
+    },
+    {
+      id: 'cmd-eigrp-static-vrf-v6',
+      title: 'Static EIGRP Neighbors, Classic VRF & Classic EIGRPv6 Activation',
+      mode: 'Router Config',
+      syntax: 'neighbor {<ipv4> | <fe80::>} <intf> | address-family ipv4 vrf <name> autonomous-system <asn> | no shutdown',
+      purpose:
+        'Configure unicast static EIGRP neighbors (disabling multicast TX/RX), Classic-mode VRF EIGRP instances, and Classic EIGRPv6 activation.',
+      exampleConfig: `router eigrp 100
+ neighbor 10.0.12.2 GigabitEthernet0/1
+ !
+ address-family ipv4 vrf CUST_A autonomous-system 200
+  network 172.16.10.0 0.0.0.255
+ exit-address-family
+!
+ipv6 router eigrp 100
+ eigrp router-id 10.255.0.1
+ neighbor FE80::2 GigabitEthernet0/2
+ no shutdown
+!
+interface GigabitEthernet0/2
+ ipv6 eigrp 100`,
+      sampleOutput: `R1# show ip eigrp interfaces detail Gi0/1
+EIGRP-IPv4 Interfaces for AS(100)
+                        Xmit Queue   PeerQ        Mean   Pacing Time   Multicast    Pending
+Interface        Peers  Un/Reliable  Un/Reliable  SRTT   Un/Reliable   Flow Timer   Routes
+Gi0/1              1        0/0       0/0           12       0/0            0           0
+  Hello-interval is 5, Hold-time is 15
+  Multicast disabled (static neighbor configured)`,
+      annotations: [
+        {
+          token: 'neighbor 10.0.12.2 GigabitEthernet0/1',
+          explanation: 'Switches Gi0/1 to unicast peering and disables both TX and RX of 224.0.0.10 multicast packets.',
+        },
+        {
+          token: 'address-family ipv4 vrf CUST_A autonomous-system 200',
+          explanation: 'Classic-mode syntax for running an isolated EIGRP instance inside VRF CUST_A.',
+        },
+        {
+          token: 'no shutdown',
+          explanation: 'Mandatory under Classic ipv6 router eigrp <asn> because Classic EIGRPv6 defaults to shutdown.',
         },
       ],
     },

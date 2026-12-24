@@ -86,6 +86,7 @@ export const ospfAdvancedTopic: Topic = {
     'route-summarization',
     'dmvpn-architecture',
     'mpls-l3vpn',
+    'bfd-operations',
   ],
   sections: [
     {
@@ -1593,6 +1594,66 @@ export const ospfAdvancedTopic: Topic = {
             '`distribute-list ... in` blocks local RIB installation only while leaving the LSDB unchanged, risking blackholes if asymmetric.',
           ],
         },
+        {
+          id: 'ospf-advanced-s6-l5',
+          heading: 'OSPFv2 Authentication: Cleartext, MD5, HMAC-SHA Key Chains & Precedence',
+          summary: 'Configure OSPFv2 Type 0 Null, Type 1 Cleartext, Type 2 MD5, and RFC 5709 HMAC-SHA key chains, apply interface-over-area precedence, and isolate authentication mismatches.',
+          content: [
+            'Every OSPFv2 packet carries a 16-bit `AuType` field (Bytes `14–15`) and a 64-bit `Authentication` field (Bytes `16–23`) inside the 24-byte Common Header (Part 1). RFC 2328 defines three authentication modes: `Type 0` (`Null`), `Type 1` (Simple Cleartext password), and `Type 2` (Cryptographic authentication using legacy MD5 or RFC 5709 `HMAC-SHA` key chains). Interface-level configuration always overrides area-level configuration, allowing `ip ospf authentication null` (`Type 0`) to disable area-wide authentication on a single link.',
+            '`Type 1` Cleartext enables `ip ospf authentication` per interface (or `area <id> authentication` under `router ospf`) paired with `ip ospf authentication-key <pw>`, placing the plaintext password (up to `8` bytes) directly inside the header. `Type 2` legacy MD5 uses `ip ospf authentication message-digest` (or `area <id> authentication message-digest`) paired with `ip ospf message-digest-key <1–255> md5 <pw>`, zeroing the header checksum and appending a `16`-byte MD5 digest after the OSPF payload.',
+            'Modern Cisco IOS-XE 17.x deployments replace legacy MD5 with RFC 5709 `HMAC-SHA` key chains (`AuType 2` with a non-decreasing `Cryptographic Sequence Number`). Define a global `key chain <name>`, add `key <id>`, configure `key-string <pw>`, and set `cryptographic-algorithm hmac-sha-256` (also `hmac-sha-1`, `hmac-sha-384`, or `hmac-sha-512`), then apply `ip ospf authentication key-chain <name>` on the interface without a separate `message-digest` command. Whenever timed `send-lifetime` and `accept-lifetime` windows rotate keys, synchronize `NTP` across neighbors so active key windows stay aligned.',
+            'Verify the active `AuType` and youngest Key ID with `show ip ospf interface <intf>`, and inspect key algorithms and lifetime windows with `show key chain`. When mismatched settings prevent adjacencies from leaving `Down`, `debug ip ospf adj` reports exact diagnostics: `Mismatch Authentication type. Input packet specified type <X>, we use type <Y>`, `Mismatch Authentication Key - Clear Text`, or `Mismatch Authentication Key - Message Digest Key <id>`.',
+          ],
+          comparisonTable: {
+            headers: [
+              'AuType',
+              'Mode / Hash',
+              'Interface / Area Commands',
+              'Key Definition',
+              'Precedence & Operational Notes',
+            ],
+            rows: [
+              [
+                '`Type 0`',
+                '`Null` (No Auth)',
+                '`ip ospf authentication null`',
+                'None',
+                'Interface override disabling area-wide authentication on one link',
+              ],
+              [
+                '`Type 1`',
+                'Cleartext Password',
+                '`ip ospf authentication` or `area <id> authentication`',
+                '`ip ospf authentication-key <pw>`',
+                'Up to `8`-byte plaintext password in Bytes `16–23`; area mode still requires interface keys',
+              ],
+              [
+                '`Type 2`',
+                'Legacy MD5',
+                '`ip ospf authentication message-digest` or `area <id> authentication message-digest`',
+                '`ip ospf message-digest-key <1–255> md5 <pw>`',
+                'Checksum set to `0x0000`; Key ID (`1–255`) and secret must match across peers',
+              ],
+              [
+                '`Type 2`',
+                'RFC 5709 `HMAC-SHA` Key Chain',
+                '`ip ospf authentication key-chain <name>`',
+                '`key chain <name>` -> `key <id>` -> `key-string <pw>` + `cryptographic-algorithm hmac-sha-256`',
+                'Supports `hmac-sha-1`, `hmac-sha-256`, `hmac-sha-384`, `hmac-sha-512`; no `message-digest` command needed; use `NTP` for timed rotation',
+              ],
+            ],
+          },
+          callout: {
+            type: 'exam-trap',
+            title: 'Area-Wide Auth Still Requires Interface Keys and Yields to Interface Overrides',
+            body: 'Configuring `area 0 authentication message-digest` turns on `AuType 2` for every Area `0` interface, yet adjacencies drop until each interface also holds a matching `ip ospf message-digest-key`. Conversely, `ip ospf authentication null` on one interface overrides area-wide authentication back to `AuType 0`.',
+          },
+          keyTakeaways: [
+            'OSPFv2 supports `Type 0` (`Null`), `Type 1` (Cleartext), and `Type 2` (MD5 or RFC 5709 `HMAC-SHA` key chains), with interface settings overriding area settings.',
+            '`ip ospf authentication key-chain <name>` enables `HMAC-SHA` (`hmac-sha-1`/`256`/`384`/`512`) without `message-digest` and relies on `NTP` for hitless key-lifetime rotation.',
+            '`show ip ospf interface <intf>`, `show key chain`, and `debug ip ospf adj` isolate `AuType`, cleartext key, and MD5/HMAC Key-ID mismatches.',
+          ],
+        },
       ],
       equipmentDiagram: {
         id: 'ospf-equipment-diagram',
@@ -2136,6 +2197,15 @@ export const ospfAdvancedTopic: Topic = {
             'Filter inter-area prefixes at ABR boundaries with `area <id> filter-list` or `area <id> range ... not-advertise` rather than local `distribute-list in`.',
           relatedProtocol: 'OSPF Inter-Area Filtering (Part 6)',
         },
+        {
+          title: 'OSPFv2 Authentication Type, Key-ID, or Area-Override Mismatch Dropping Hellos',
+          triggerCondition: 'One peer configures `area 0 authentication message-digest` (or `ip ospf authentication key-chain`) while the neighbor uses `ip ospf authentication null`, cleartext, a mismatched Key ID, or an expired `key chain` lifetime.',
+          behavior:
+            'Because interface-level settings override area-wide authentication and `AuType`/`Authentication` are checked in the 24-byte Common Header (see Parts 1 and 6), the receiver drops every Hello silently before `Init`, and `debug ip ospf adj` logs `Mismatch Authentication type` or `Mismatch Authentication Key`.',
+          remediation:
+            'Run `show ip ospf interface <intf>` and `show key chain` on both neighbors to align `AuType`, Key ID, algorithm (`md5` or `hmac-sha-256`), and `NTP` clock sync.',
+          relatedProtocol: 'OSPFv2 Authentication (Parts 1 & 6)',
+        },
       ],
       keyTakeaways: [
         'Use neighbor state (`Down`, `Init`, `2-Way`, `ExStart`/`Exchange`, `Loading`) to isolate Hello checks, MTU, or RID collisions immediately.',
@@ -2248,6 +2318,51 @@ Hello due in 00:00:06; Simple/MD5 authentication enabled`,
         {
           token: 'Transit area 10',
           explanation: 'Cannot be a Stub, Totally Stubby, or NSSA area.',
+        },
+      ],
+    },
+    {
+      id: 'cmd-ospfv2-auth-keychain',
+      title: 'OSPFv2 HMAC-SHA Key Chain, Area Override & Auth Verification',
+      mode: 'Interface Config',
+      syntax: 'ip ospf authentication key-chain <name> / ip ospf authentication null',
+      purpose:
+        'Deploy RFC 5709 HMAC-SHA-256 key-chain authentication, override area-wide authentication per interface, and isolate auth mismatches.',
+      exampleConfig: `key chain OSPF_HMAC_KEYS
+ key 10
+  key-string StrongOspfSecret2026
+  cryptographic-algorithm hmac-sha-256
+  accept-lifetime 00:00:00 Jan 1 2026 infinite
+  send-lifetime 00:00:00 Jan 1 2026 infinite
+!
+router ospf 1
+ area 0 authentication message-digest
+!
+interface GigabitEthernet0/1
+ ip ospf authentication key-chain OSPF_HMAC_KEYS
+!
+interface GigabitEthernet0/3
+ ip ospf authentication null`,
+      sampleOutput: `R1# show ip ospf interface GigabitEthernet0/1
+GigabitEthernet0/1 is up, line protocol is up
+  Internet Address 10.0.12.1/30, Area 0, Attached via Network Statement
+  Cryptographic authentication enabled
+    Youngest key id is 10
+R1# debug ip ospf adj
+*OSPF-4-ERRRCV: Received invalid packet: Mismatch Authentication type. Input packet specified type 0, we use type 2
+*OSPF-4-ERRRCV: Received invalid packet: Mismatch Authentication Key - Message Digest Key 10`,
+      annotations: [
+        {
+          token: 'ip ospf authentication key-chain OSPF_HMAC_KEYS',
+          explanation: 'Enables RFC 5709 HMAC-SHA (AuType 2) directly without requiring ip ospf authentication message-digest.',
+        },
+        {
+          token: 'ip ospf authentication null',
+          explanation: 'Interface-level Type 0 setting overrides area 0 authentication message-digest on Gi0/3.',
+        },
+        {
+          token: 'Mismatch Authentication type',
+          explanation: 'debug ip ospf adj identifies exact AuType (0, 1, or 2) or Key ID mismatch on dropped packets.',
         },
       ],
     },

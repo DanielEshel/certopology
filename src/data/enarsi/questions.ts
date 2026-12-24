@@ -3,11 +3,13 @@ import { ENARSI_QUESTIONS_D1_D2 } from './questions-d1-d2';
 import { ENARSI_QUESTIONS_D3_D4 } from './questions-d3-d4';
 import { ENARSI_QUESTIONS_EXPANDED } from './questions-expanded';
 import { ENARSI_QUESTIONS_EXAM_BANK } from './questions-exam-bank';
+import { ENARSI_EXTRA_QUESTIONS } from './questions-extra';
 
 export { ENARSI_QUESTIONS_D1_D2 } from './questions-d1-d2';
 export { ENARSI_QUESTIONS_D3_D4 } from './questions-d3-d4';
 export { ENARSI_QUESTIONS_EXPANDED } from './questions-expanded';
 export { ENARSI_QUESTIONS_EXAM_BANK } from './questions-exam-bank';
+export { ENARSI_EXTRA_QUESTIONS } from './questions-extra';
 
 interface LegacySectionConceptMeta {
   sectionSlot: `s${number}`;
@@ -215,6 +217,16 @@ const TOPIC_SCOPE_CONCEPT_FALLBACK: Record<string, Record<QuestionCoreScope, str
     'cli-commands': 'Track, EPC & Debug CLI',
     'cross-topic-interactions': 'Assurance & EEM Failover',
   },
+  'bfd-operations': {
+    'protocol-mechanics': 'BFD Framing, FSM & Timers',
+    'cli-commands': 'BFD Templates & Client Registration',
+    'cross-topic-interactions': 'BFD Routing & CoPP Protection',
+  },
+  'catalyst-center-assurance': {
+    'protocol-mechanics': 'NDP Telemetry & Health Scores',
+    'cli-commands': 'Path Trace, MRE & Telemetry CLI',
+    'cross-topic-interactions': 'Assurance, ISE pxGrid & IOS-XE',
+  },
 };
 
 function deriveFallbackSectionSlot(question: QuizQuestion): `s${number}` {
@@ -247,6 +259,7 @@ export const ENARSI_QUESTIONS: QuizQuestion[] = [
   ...ENARSI_QUESTIONS_D3_D4.map(normalizeQuestion),
   ...ENARSI_QUESTIONS_EXPANDED.map(normalizeQuestion),
   ...ENARSI_QUESTIONS_EXAM_BANK.map(normalizeQuestion),
+  ...ENARSI_EXTRA_QUESTIONS.map(normalizeQuestion),
 ];
 
 export function getQuestionsByTopicId(topicId: string): QuizQuestion[] {

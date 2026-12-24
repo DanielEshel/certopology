@@ -659,8 +659,6 @@ export function buildIntegrationSteps(
         : allocateNextInterface(dstDev, usedIntfsByNode);
 
       const prefix = extractPrefixLength(linkDef.subnet);
-      const srcIpCidr = `${linkDef.sourceIp}/${prefix}`;
-      const dstIpCidr = `${linkDef.targetIp}/${prefix}`;
 
       const builtLink: LabBaseLink = {
         id: linkDef.id,

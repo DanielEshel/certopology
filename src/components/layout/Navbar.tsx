@@ -1,16 +1,21 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { ArrowLeft, Menu, Moon, Search, Sun, X } from 'lucide-react';
 import { AccountMenu } from '@/components/auth/AccountMenu';
-import { getCertificationById, getTopicsForCert } from '@/data';
+import { getCertificationById } from '@/data/certifications';
 import { useAuth } from '@/lib/auth';
 import { useStudyStore } from '@/lib/store';
 import { cn } from '@/lib/utils';
-import { CommandSearch } from './CommandSearch';
 import { useTheme } from './ThemeProvider';
+
+const CommandSearch = dynamic(
+  () => import('./CommandSearch').then((mod) => mod.CommandSearch),
+  { ssr: false }
+);
 
 interface NavLinkItem {
   label: string;
@@ -95,7 +100,7 @@ export function Navbar() {
     if (!activeCert) {
       return new Set<string>();
     }
-    return new Set(getTopicsForCert(activeCert.id).map((topic) => topic.id));
+    return new Set(activeCert.domains.flatMap((domain) => domain.topicIds));
   }, [activeCert]);
 
   const weakConceptsCount = useMemo(() => {
@@ -124,6 +129,11 @@ export function Navbar() {
           label: '200-301 CCNA',
           href: '/certs/ccna-200-301',
           active: pathname.startsWith('/certs/ccna-200-301'),
+        },
+        {
+          label: 'AI Interface',
+          href: '/ai',
+          active: pathname.startsWith('/ai'),
         },
       ];
     }
@@ -154,6 +164,11 @@ export function Navbar() {
           label: 'Lab Builder',
           href: `${baseHref}/lab-builder`,
           active: pathname.startsWith(`${baseHref}/lab-builder`),
+        },
+        {
+          label: 'AI Interface',
+          href: '/ai',
+          active: pathname.startsWith('/ai'),
         },
       ];
     }
@@ -394,7 +409,9 @@ export function Navbar() {
         ) : null}
       </header>
 
-      <CommandSearch open={searchOpen} onClose={() => setSearchOpen(false)} />
+      {searchOpen ? (
+        <CommandSearch open={searchOpen} onClose={() => setSearchOpen(false)} />
+      ) : null}
     </>
   );
 }
