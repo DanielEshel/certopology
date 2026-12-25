@@ -30,25 +30,6 @@ export interface IosTerminalConsoleProps {
   readOnly?: boolean;
 }
 
-const QUICK_COMMANDS = [
-  'show ip interface brief',
-  'show ip route',
-  'show running-config',
-  'show ip protocols',
-  'show ip ospf neighbor',
-  'show ip eigrp neighbors',
-  'show ip bgp summary',
-  'show interfaces trunk',
-  'show spanning-tree',
-  'show etherchannel summary',
-  'show standby brief',
-  'show access-lists',
-  'show ip nat translations',
-  'show dmvpn',
-  'show mpls ldp neighbor',
-  'show bfd neighbors',
-];
-
 function createWelcomeEntries(hostname: string, platform: string): TerminalEntry[] {
   return [
     {
@@ -127,18 +108,6 @@ export function IosTerminalConsole({
       el.scrollTop = el.scrollHeight;
     }
   }, [activeEntries.length, activeDeviceId, tick]);
-
-  const availableQuickCommands = useMemo(() => {
-    const baseKeys = Object.keys(session.topology.baselineOutputs[activeDeviceId] ?? {});
-    const baseSet = new Set(baseKeys.map((k) => k.toLowerCase()));
-    const matched = QUICK_COMMANDS.filter(
-      (cmd) =>
-        cmd === 'show running-config' ||
-        baseSet.has(cmd.toLowerCase()) ||
-        baseKeys.some((k) => k.toLowerCase().startsWith(cmd.toLowerCase()))
-    );
-    return matched.slice(0, 7);
-  }, [session.topology.baselineOutputs, activeDeviceId]);
 
   const runCliLine = useCallback(
     (rawLine: string) => {
@@ -396,7 +365,7 @@ export function IosTerminalConsole({
   };
 
   return (
-    <div className="flex h-full min-h-[460px] min-w-0 flex-col overflow-hidden rounded-xl border border-zinc-800 bg-zinc-950 shadow-sm">
+    <div className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border border-zinc-800 bg-zinc-950 shadow-sm">
       {/* Screen-reader polite announcer for IOS console syslogs */}
       <div className="sr-only" aria-live="polite" aria-atomic="true">
         {liveSyslogAnnouncement}
@@ -482,14 +451,14 @@ export function IosTerminalConsole({
       <div
         role="tabpanel"
         aria-labelledby={`cli-tab-${activeDeviceId}`}
-        className="flex min-h-0 flex-1 flex-col"
+        className="flex min-h-0 flex-1 flex-col overflow-hidden"
       >
         <div
           ref={scrollRef}
           onClick={() => {
             if (!readOnly) inputRef.current?.focus({ preventScroll: true });
           }}
-          className="flex-1 overflow-y-auto overscroll-contain p-4 font-mono text-[12.5px] leading-relaxed [scrollbar-gutter:stable]"
+          className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 font-mono text-[12.5px] leading-relaxed [scrollbar-color:#3f3f46_#09090b] [scrollbar-gutter:stable] [scrollbar-width:thin]"
         >
           {activeEntries.map((entry) => (
             <div
@@ -532,25 +501,6 @@ export function IosTerminalConsole({
             </div>
           )}
         </div>
-
-        {/* Quick Verification Command Strip */}
-        {!readOnly && availableQuickCommands.length > 0 && (
-          <div className="flex flex-wrap items-center gap-1.5 border-t border-zinc-800/90 bg-zinc-900/70 px-3 py-2">
-            <span className="mr-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
-              Quick:
-            </span>
-            {availableQuickCommands.map((cmd) => (
-              <button
-                key={cmd}
-                type="button"
-                onClick={() => runCliLine(cmd)}
-                className="rounded border border-zinc-700/80 bg-zinc-800/70 px-2 py-0.5 font-mono text-[11px] text-zinc-300 transition-colors hover:border-blue-500/60 hover:bg-zinc-800 hover:text-white"
-              >
-                {cmd}
-              </button>
-            ))}
-          </div>
-        )}
       </div>
     </div>
   );

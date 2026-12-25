@@ -378,7 +378,7 @@ export function TroubleshootingLabWorkspace({
             </div>
           )}
 
-          <div className="min-h-[500px] flex-1 lg:h-[68dvh]">
+          <div className="h-[520px] min-h-0 sm:h-[560px] lg:h-[68dvh]">
             <IosTerminalConsole
               session={session}
               activeDeviceId={activeDeviceId}
