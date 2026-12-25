@@ -17,6 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import { CERTIFICATIONS, CCNA_TOPICS, ENARSI_TOPICS } from '@/data';
+import { useAuth } from '@/lib/auth';
 import { cn, getProtocolBadgeClasses } from '@/lib/utils';
 
 const ALL_ACTIVE_TOPICS = [...CCNA_TOPICS, ...ENARSI_TOPICS];
@@ -157,9 +158,18 @@ function renderResultIcon(item: SearchResultItem) {
 
 export function CommandSearch({ open, onClose }: CommandSearchProps) {
   const router = useRouter();
+  const { isDevEnv } = useAuth();
   const inputRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
+
+  const availableShortcuts = useMemo(
+    () =>
+      isDevEnv
+        ? CERT_SHORTCUTS
+        : CERT_SHORTCUTS.filter((item) => item.id !== 'shortcut-ai-interface'),
+    [isDevEnv]
+  );
 
   useEffect(() => {
     if (open) {
@@ -189,10 +199,10 @@ export function CommandSearch({ open, onClose }: CommandSearchProps) {
         tags: topic.protocolTags.slice(0, 3),
       }));
 
-      return [...CERT_SHORTCUTS.slice(0, 4), ...featuredTopics];
+      return [...availableShortcuts.slice(0, 4), ...featuredTopics];
     }
 
-    const shortcutMatches = CERT_SHORTCUTS.filter((shortcut) =>
+    const shortcutMatches = availableShortcuts.filter((shortcut) =>
       `${shortcut.title} ${shortcut.subtitle} ${shortcut.badge ?? ''}`
         .toLowerCase()
         .includes(trimmed)
@@ -318,7 +328,7 @@ export function CommandSearch({ open, onClose }: CommandSearchProps) {
       ...topicMatches.slice(0, 8),
       ...sectionMatches.slice(0, 6),
     ].slice(0, 16);
-  }, [query]);
+  }, [query, availableShortcuts]);
 
   useEffect(() => {
     setSelectedIndex(0);

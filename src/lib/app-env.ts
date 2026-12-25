@@ -46,7 +46,9 @@ export function resolveAppEnvironment(hostname?: string | null): AppEnvironment 
     }
   }
 
-  const configured = process.env.NEXT_PUBLIC_APP_ENV?.trim().toLowerCase();
+  const configured =
+    process.env.NEXT_PUBLIC_APP_ENV?.trim().toLowerCase() ||
+    process.env.APP_ENV?.trim().toLowerCase();
   if (configured === 'prod' || configured === 'production') {
     return 'prod';
   }
@@ -56,4 +58,32 @@ export function resolveAppEnvironment(hostname?: string | null): AppEnvironment 
 
   // Fail closed when unspecified so local dev or unmapped preview hosts stay protected.
   return 'dev';
+}
+
+export function isAiInterfaceEnabled(hostname?: string | null): boolean {
+  return resolveAppEnvironment(hostname) === 'dev';
+}
+
+export function getRequestHostname(request: Request): string | null {
+  const forwardedHost = request.headers.get('x-forwarded-host')?.split(',')[0]?.trim();
+  if (forwardedHost) {
+    return forwardedHost;
+  }
+  const host = request.headers.get('host')?.trim();
+  if (host) {
+    return host;
+  }
+  try {
+    return new URL(request.url).hostname;
+  } catch {
+    return null;
+  }
+}
+
+export function isAiInterfaceEnabledForRequest(request: Request): boolean {
+  return isAiInterfaceEnabled(getRequestHostname(request));
+}
+
+export function createAiDisabledResponse(): Response {
+  return new Response(null, { status: 404 });
 }

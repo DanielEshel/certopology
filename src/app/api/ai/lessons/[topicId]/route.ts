@@ -13,6 +13,10 @@ import {
   resolveAiFormat,
   type AiOutputFormat,
 } from '@/lib/ai-lesson-exporter';
+import {
+  createAiDisabledResponse,
+  isAiInterfaceEnabledForRequest,
+} from '@/lib/app-env';
 
 interface RouteContext {
   params: Promise<{ topicId: string }>;
@@ -45,6 +49,9 @@ function parseTopicIdAndExtension(rawParam: string): {
 }
 
 export async function GET(request: Request, context: RouteContext) {
+  if (!isAiInterfaceEnabledForRequest(request)) {
+    return createAiDisabledResponse();
+  }
   const { topicId: rawTopicId } = await context.params;
   const { topicId, extensionFormat } = parseTopicIdAndExtension(rawTopicId);
 
@@ -166,6 +173,9 @@ export async function GET(request: Request, context: RouteContext) {
   );
 }
 
-export async function OPTIONS() {
+export async function OPTIONS(request: Request) {
+  if (!isAiInterfaceEnabledForRequest(request)) {
+    return createAiDisabledResponse();
+  }
   return new Response(null, { status: 204, headers: AI_CORS_HEADERS });
 }

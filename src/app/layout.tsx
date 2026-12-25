@@ -5,6 +5,7 @@ import { DevAccessManagerModal } from '@/components/auth/DevAccessManagerModal';
 import { Navbar } from '@/components/layout/Navbar';
 import { ThemeProvider } from '@/components/layout/ThemeProvider';
 import { AuthProvider } from '@/lib/auth';
+import { isAiInterfaceEnabled } from '@/lib/app-env';
 import { ALL_TOPICS } from '@/data';
 import { StudyProvider } from '@/lib/store';
 import './globals.css';
@@ -48,6 +49,8 @@ export default function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const showAiInterface = isAiInterfaceEnabled();
+
   return (
     <html
       lang="en"
@@ -55,12 +58,14 @@ export default function RootLayout({
       suppressHydrationWarning
     >
       <head>
-        <link
-          rel="alternate"
-          type="text/plain"
-          title="Certopology LLMs Index"
-          href="/llms.txt"
-        />
+        {showAiInterface && (
+          <link
+            rel="alternate"
+            type="text/plain"
+            title="Certopology LLMs Index"
+            href="/llms.txt"
+          />
+        )}
       </head>
       <body className="min-h-screen bg-[#FAFAFA] font-sans text-[#09090B] antialiased selection:bg-blue-600/15 selection:text-blue-700 dark:bg-[#09090B] dark:text-[#FAFAFA] dark:selection:bg-blue-500/25 dark:selection:text-blue-300">
         <ThemeProvider>

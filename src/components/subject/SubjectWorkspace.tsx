@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import type { CertificationMeta, ExamDomainMeta } from '@/types/certification';
 import type { Topic, TopicNavRef } from '@/types/curriculum';
+import { useAuth } from '@/lib/auth';
 import { getIntegrationsForTopic } from '@/lib/lab-builder';
 import { useStudyStore } from '@/lib/store';
 import {
@@ -78,6 +79,7 @@ export function SubjectWorkspace({
   initialSectionId,
   initialStepIndex,
 }: SubjectWorkspaceProps) {
+  const { isDevEnv } = useAuth();
   const {
     hydrated,
     masteredTopicIds,
@@ -314,14 +316,16 @@ export function SubjectWorkspace({
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <Link
-                href={`/ai?topic=${topic.id}`}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50/70 px-3 py-1.5 text-xs font-semibold text-blue-700 transition-colors hover:bg-blue-100 dark:border-blue-900/60 dark:bg-blue-950/35 dark:text-blue-300 dark:hover:bg-blue-950/60"
-                title="Get token-efficient Markdown/JSON URLs for web-based AI models (Gemini, ChatGPT, Claude)"
-              >
-                <Bot className="h-3.5 w-3.5" />
-                <span>AI Export</span>
-              </Link>
+              {isDevEnv && (
+                <Link
+                  href={`/ai?topic=${topic.id}`}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50/70 px-3 py-1.5 text-xs font-semibold text-blue-700 transition-colors hover:bg-blue-100 dark:border-blue-900/60 dark:bg-blue-950/35 dark:text-blue-300 dark:hover:bg-blue-950/60"
+                  title="Get token-efficient Markdown/JSON URLs for web-based AI models (Gemini, ChatGPT, Claude)"
+                >
+                  <Bot className="h-3.5 w-3.5" />
+                  <span>AI Export</span>
+                </Link>
+              )}
 
               <button
                 type="button"

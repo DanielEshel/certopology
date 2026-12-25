@@ -14,8 +14,15 @@ import {
   type TopicTemplateInput,
 } from '@/lib/lesson-template';
 import { validateExpansionDraft, validateTopic } from '@/lib/lesson-validator';
+import {
+  createAiDisabledResponse,
+  isAiInterfaceEnabledForRequest,
+} from '@/lib/app-env';
 
 export async function POST(request: Request) {
+  if (!isAiInterfaceEnabledForRequest(request)) {
+    return createAiDisabledResponse();
+  }
   const origin = getRequestOrigin(request);
 
   let body: unknown;
@@ -179,6 +186,9 @@ export async function POST(request: Request) {
   }
 }
 
-export async function OPTIONS() {
+export async function OPTIONS(request: Request) {
+  if (!isAiInterfaceEnabledForRequest(request)) {
+    return createAiDisabledResponse();
+  }
   return new Response(null, { status: 204, headers: AI_CORS_HEADERS });
 }

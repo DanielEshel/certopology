@@ -140,11 +140,15 @@ export function Navbar() {
           active: pathname.startsWith('/gns3'),
           liveDotCount: activeGns3Count,
         },
-        {
-          label: 'AI Interface',
-          href: '/ai',
-          active: pathname.startsWith('/ai'),
-        },
+        ...(isDevEnv
+          ? [
+              {
+                label: 'AI Interface',
+                href: '/ai',
+                active: pathname.startsWith('/ai'),
+              },
+            ]
+          : []),
       ];
     }
 
@@ -181,11 +185,15 @@ export function Navbar() {
           active: pathname.startsWith('/gns3'),
           liveDotCount: activeGns3Count,
         },
-        {
-          label: 'AI Interface',
-          href: '/ai',
-          active: pathname.startsWith('/ai'),
-        },
+        ...(isDevEnv
+          ? [
+              {
+                label: 'AI Interface',
+                href: '/ai',
+                active: pathname.startsWith('/ai'),
+              },
+            ]
+          : []),
       ];
     }
 
@@ -201,7 +209,7 @@ export function Navbar() {
         active: false,
       },
     ];
-  }, [activeCert, pathname, weakConceptsCount, activeGns3Count]);
+  }, [activeCert, pathname, weakConceptsCount, activeGns3Count, isDevEnv]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {

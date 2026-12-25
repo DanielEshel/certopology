@@ -14,8 +14,15 @@ import {
   createTopicFromTemplate,
   serializeTopicToTypeScript,
 } from '@/lib/lesson-template';
+import {
+  createAiDisabledResponse,
+  isAiInterfaceEnabledForRequest,
+} from '@/lib/app-env';
 
 export async function GET(request: Request) {
+  if (!isAiInterfaceEnabledForRequest(request)) {
+    return createAiDisabledResponse();
+  }
   const url = new URL(request.url);
   const origin = getRequestOrigin(request);
   const download = isDownloadRequested(url);
@@ -79,6 +86,9 @@ export async function GET(request: Request) {
   );
 }
 
-export async function OPTIONS() {
+export async function OPTIONS(request: Request) {
+  if (!isAiInterfaceEnabledForRequest(request)) {
+    return createAiDisabledResponse();
+  }
   return new Response(null, { status: 204, headers: AI_CORS_HEADERS });
 }
