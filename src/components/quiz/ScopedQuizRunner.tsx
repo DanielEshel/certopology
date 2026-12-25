@@ -14,6 +14,7 @@ import {
   Cpu,
   Filter,
   GitFork,
+  Globe,
   Layers,
   Play,
   RotateCcw,
@@ -22,6 +23,7 @@ import {
   Sparkles,
   Target,
   Terminal,
+  Timer,
   XCircle,
   Zap,
 } from 'lucide-react';
@@ -34,9 +36,16 @@ import type {
   QuizQuestion,
 } from '@/types/quiz';
 import {
+  formatCountdown,
+  getExamDurationMinutes,
+  getExamSimulationPreset,
+} from '@/data/exam-simulation';
+import {
+  buildFullExamSimulationQuiz,
   buildQuiz,
   buildSectionVerificationQuiz,
   buildWeaknessDrillQuiz,
+  getAvailableExamQuestionCount,
   getScopeQuestionCounts,
   gradeQuestion,
 } from '@/lib/quiz-engine';
@@ -46,6 +55,8 @@ import {
   formatDuration,
   getDifficultyBadgeClasses,
 } from '@/lib/utils';
+import { FullExamResultsPanel } from './FullExamResultsPanel';
+import { FullExamSetupPanel } from './FullExamSetupPanel';
 
 export interface ScopedQuizRunnerProps {
   certId: string;
@@ -154,6 +165,25 @@ export function ScopedQuizRunner({
     Boolean(weaknessDrillTargets && weaknessDrillTargets.length > 0);
   const isSingleTopic = Boolean(topicId);
 
+  const examPreset = useMemo(
+    () =>
+      !isSingleTopic && !isSectionVerification && !isWeaknessDrill
+        ? getExamSimulationPreset(certId)
+        : undefined,
+    [certId, isSingleTopic, isSectionVerification, isWeaknessDrill]
+  );
+
+  const availableExamQuestionCount = useMemo(
+    () => (examPreset ? getAvailableExamQuestionCount(certId) : 0),
+    [certId, examPreset]
+  );
+
+  const [setupMode, setSetupMode] = useState<'custom' | 'simulation'>('custom');
+  const [simTargetCount, setSimTargetCount] = useState<number>(
+    () => examPreset?.defaultQuestions ?? 100
+  );
+  const [nonEnglishAccommodation, setNonEnglishAccommodation] = useState(false);
+
   const [selectedTopicIds, setSelectedTopicIds] = useState<string[]>(() =>
     topics.map((t) => t.id)
   );
@@ -173,7 +203,26 @@ export function ScopedQuizRunner({
   const [lastAttemptSummary, setLastAttemptSummary] =
     useState<QuizAttemptSummary | null>(null);
 
+  const [isActiveFullExam, setIsActiveFullExam] = useState(false);
+  const [allottedSeconds, setAllottedSeconds] = useState(0);
+  const [remainingSeconds, setRemainingSeconds] = useState(0);
+  const [wasAutoSubmitted, setWasAutoSubmitted] = useState(false);
+  const [activeExamFallback, setActiveExamFallback] = useState(false);
+  const [activeExamAccommodation, setActiveExamAccommodation] = useState(false);
+
   const autoStartedKeyRef = useRef<string | null>(null);
+  const deadlineMsRef = useRef<number | null>(null);
+  const autoSubmittedRef = useRef(false);
+  const finishQuizRef = useRef<
+    (opts?: { autoSubmitted?: boolean; elapsedSecondsOverride?: number }) => void
+  >(() => {});
+
+  // Keep simulation target count aligned if certId changes
+  useEffect(() => {
+    if (examPreset) {
+      setSimTargetCount(examPreset.defaultQuestions);
+    }
+  }, [examPreset]);
 
   // Sync selectedTopicIds if topics prop arrives
   useEffect(() => {
@@ -182,14 +231,38 @@ export function ScopedQuizRunner({
     }
   }, [isSingleTopic, topics, selectedTopicIds.length]);
 
-  // Live timer only during active quiz
+  // Live timer during active quiz: wall-clock countdown for Full Exam Simulation, elapsed stopwatch otherwise
   useEffect(() => {
     if (phase !== 'active') return;
+
+    if (isActiveFullExam && allottedSeconds > 0 && deadlineMsRef.current !== null) {
+      const tick = () => {
+        const deadline = deadlineMsRef.current;
+        if (deadline === null) return;
+        const remaining = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+        const elapsed = Math.min(allottedSeconds, allottedSeconds - remaining);
+        setRemainingSeconds(remaining);
+        setElapsedSeconds(elapsed);
+
+        if (remaining <= 0 && !autoSubmittedRef.current) {
+          autoSubmittedRef.current = true;
+          finishQuizRef.current({
+            autoSubmitted: true,
+            elapsedSecondsOverride: allottedSeconds,
+          });
+        }
+      };
+
+      tick();
+      const interval = window.setInterval(tick, 500);
+      return () => window.clearInterval(interval);
+    }
+
     const interval = window.setInterval(() => {
       setElapsedSeconds((prev) => prev + 1);
     }, 1000);
     return () => window.clearInterval(interval);
-  }, [phase]);
+  }, [phase, isActiveFullExam, allottedSeconds]);
 
   const scopeCounts = useMemo<Record<QuestionScope, number>>(() => {
     if (topicId) {
@@ -251,6 +324,14 @@ export function ScopedQuizRunner({
 
   const launchBuiltQuiz = useCallback((built: QuizQuestion[]) => {
     if (built.length === 0) return;
+    deadlineMsRef.current = null;
+    autoSubmittedRef.current = false;
+    setIsActiveFullExam(false);
+    setAllottedSeconds(0);
+    setRemainingSeconds(0);
+    setWasAutoSubmitted(false);
+    setActiveExamFallback(false);
+    setActiveExamAccommodation(false);
     setQuestions(built);
     setCurrentIndex(0);
     setAnswersById({});
@@ -259,6 +340,50 @@ export function ScopedQuizRunner({
     setLastAttemptSummary(null);
     setPhase('active');
   }, []);
+
+  const handleStartFullExam = useCallback(
+    (extraExcludeIds: string[] = []) => {
+      if (!examPreset) return;
+      const excludeIds = Array.from(
+        new Set([...getRecentQuestionIds(`${certId}:exam-sim`), ...extraExcludeIds])
+      );
+      const result = buildFullExamSimulationQuiz({
+        certId,
+        targetCount: simTargetCount,
+        domains,
+        excludeIds,
+      });
+      if (result.questions.length === 0) return;
+
+      const durationSeconds =
+        getExamDurationMinutes(examPreset, nonEnglishAccommodation) * 60;
+      deadlineMsRef.current = Date.now() + durationSeconds * 1000;
+      autoSubmittedRef.current = false;
+
+      setMode('exam');
+      setIsActiveFullExam(true);
+      setAllottedSeconds(durationSeconds);
+      setRemainingSeconds(durationSeconds);
+      setWasAutoSubmitted(false);
+      setActiveExamFallback(result.usedFallback);
+      setActiveExamAccommodation(nonEnglishAccommodation);
+      setQuestions(result.questions);
+      setCurrentIndex(0);
+      setAnswersById({});
+      setCheckedById({});
+      setElapsedSeconds(0);
+      setLastAttemptSummary(null);
+      setPhase('active');
+    },
+    [
+      examPreset,
+      certId,
+      simTargetCount,
+      domains,
+      nonEnglishAccommodation,
+      getRecentQuestionIds,
+    ]
+  );
 
   const handleStartQuiz = useCallback(
     (extraExcludeIds: string[] = []) => {
@@ -344,6 +469,10 @@ export function ScopedQuizRunner({
     const currentStaticIds = questions
       .filter((q) => !q.isDynamic)
       .map((q) => q.id);
+    if (isActiveFullExam) {
+      handleStartFullExam(currentStaticIds);
+      return;
+    }
     handleStartQuiz(currentStaticIds);
   };
 
@@ -393,54 +522,103 @@ export function ScopedQuizRunner({
   };
 
   const handleCheckCurrent = () => {
-    if (!currentQuestion) return;
+    if (!currentQuestion || isActiveFullExam) return;
     setCheckedById((prev) => ({ ...prev, [currentQuestion.id]: true }));
   };
 
-  const handleFinishQuiz = () => {
-    const total = questions.length;
-    const questionResults: QuestionAttemptDetail[] = questions.map((q) => ({
-      questionId: q.id,
-      topicId: q.topicId,
-      sectionId: q.sectionId ?? verificationSectionId,
-      conceptTag: q.conceptTag ?? q.scope,
-      correct: gradeQuestion(q, answersById[q.id] ?? []),
-    }));
+  const handleFinishQuiz = useCallback(
+    (opts?: { autoSubmitted?: boolean; elapsedSecondsOverride?: number }) => {
+      deadlineMsRef.current = null;
+      const total = questions.length;
+      const questionResults: QuestionAttemptDetail[] = questions.map((q) => ({
+        questionId: q.id,
+        topicId: q.topicId,
+        sectionId: q.sectionId ?? verificationSectionId,
+        conceptTag: q.conceptTag ?? q.scope,
+        correct: gradeQuestion(q, answersById[q.id] ?? []),
+      }));
 
-    const correctCount = questionResults.filter((r) => r.correct).length;
-    const scorePercent =
-      total > 0 ? Math.round((correctCount / total) * 100) : 0;
-    const passedMastery = scorePercent >= MASTERY_THRESHOLD_PERCENT;
-    const missedConcepts = Array.from(
-      new Set(
-        questionResults.filter((r) => !r.correct).map((r) => r.conceptTag)
-      )
-    );
+      const correctCount = questionResults.filter((r) => r.correct).length;
+      const exactScorePercent = total > 0 ? (correctCount / total) * 100 : 0;
+      const scorePercent = total > 0 ? Math.round(exactScorePercent) : 0;
+      const passedMastery = scorePercent >= MASTERY_THRESHOLD_PERCENT;
+      const passingScore = examPreset?.passingScorePercent ?? 82.5;
+      const passedExam = isActiveFullExam
+        ? exactScorePercent >= passingScore
+        : undefined;
+      const finalDurationSeconds =
+        opts?.elapsedSecondsOverride ?? elapsedSeconds;
+      const missedConcepts = Array.from(
+        new Set(
+          questionResults.filter((r) => !r.correct).map((r) => r.conceptTag)
+        )
+      );
 
-    const summary: QuizAttemptSummary = {
-      id: `attempt-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      if (opts?.autoSubmitted) {
+        setWasAutoSubmitted(true);
+      }
+      setElapsedSeconds(finalDurationSeconds);
+
+      const summary: QuizAttemptSummary = {
+        id: `attempt-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        certId,
+        topicId: isActiveFullExam
+          ? 'full-exam-simulation'
+          : topicId ?? weaknessDrillTargets?.[0]?.topicId ?? 'custom-exam',
+        ...(verificationSectionId ? { sectionId: verificationSectionId } : {}),
+        scope:
+          isActiveFullExam || isSectionVerification || isWeaknessDrill
+            ? 'all'
+            : scope,
+        timestamp: Date.now(),
+        totalQuestions: total,
+        correctCount,
+        durationSeconds: finalDurationSeconds,
+        scorePercent,
+        passedMastery,
+        missedConcepts,
+        questionResults,
+        ...(isActiveFullExam
+          ? {
+              isFullExamSimulation: true,
+              allottedDurationSeconds: allottedSeconds,
+              nonEnglishAccommodation: activeExamAccommodation,
+              autoSubmitted: Boolean(opts?.autoSubmitted),
+              passedExam,
+              passingScorePercent: passingScore,
+            }
+          : {}),
+      };
+
+      recordQuizAttempt(summary);
+      setLastAttemptSummary(summary);
+      onComplete?.(summary);
+      setPhase('results');
+    },
+    [
+      questions,
+      answersById,
+      verificationSectionId,
+      examPreset,
+      isActiveFullExam,
+      elapsedSeconds,
       certId,
-      topicId:
-        topicId ??
-        weaknessDrillTargets?.[0]?.topicId ??
-        'custom-exam',
-      ...(verificationSectionId ? { sectionId: verificationSectionId } : {}),
-      scope: isSectionVerification || isWeaknessDrill ? 'all' : scope,
-      timestamp: Date.now(),
-      totalQuestions: total,
-      correctCount,
-      durationSeconds: elapsedSeconds,
-      scorePercent,
-      passedMastery,
-      missedConcepts,
-      questionResults,
-    };
+      topicId,
+      weaknessDrillTargets,
+      isSectionVerification,
+      isWeaknessDrill,
+      scope,
+      allottedSeconds,
+      activeExamAccommodation,
+      recordQuizAttempt,
+      onComplete,
+    ]
+  );
 
-    recordQuizAttempt(summary);
-    setLastAttemptSummary(summary);
-    onComplete?.(summary);
-    setPhase('results');
-  };
+  // Keep ref pointing to latest finish handler so auto-submit never reads stale answers
+  useEffect(() => {
+    finishQuizRef.current = handleFinishQuiz;
+  }, [handleFinishQuiz]);
 
   const dynamicQuestionCount = useMemo(
     () => questions.filter((q) => q.isDynamic).length,
@@ -623,16 +801,22 @@ export function ScopedQuizRunner({
                 <span>
                   {isSingleTopic
                     ? `Scoped Assessment • ${topicTitle ?? topicId}`
-                    : 'Custom Certification Exam Builder'}
+                    : setupMode === 'simulation' && examPreset
+                      ? `Full Exam Simulation • ${examPreset.label}`
+                      : 'Custom Certification Exam Builder'}
                 </span>
               </div>
               <h2 className="text-xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">
-                Configure Your Quiz Scope & Mode
+                {setupMode === 'simulation' && examPreset
+                  ? 'Simulate Official Exam Conditions'
+                  : 'Configure Your Quiz Scope & Mode'}
               </h2>
               <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
                 {isSingleTopic
                   ? 'Isolate protocol internals, CLI verification, cross-subject interactions, or related topic clusters with dynamic procedural questions.'
-                  : 'Filter across exam domains, specific subjects, and question scopes to simulate targeted exam scenarios.'}
+                  : setupMode === 'simulation' && examPreset
+                    ? 'Weighted full-length exam with a persistent countdown timer, deferred feedback, and optional +30 min non-English country accommodation.'
+                    : 'Filter across exam domains, specific subjects, and question scopes to simulate targeted exam scenarios.'}
               </p>
             </div>
 
@@ -651,8 +835,59 @@ export function ScopedQuizRunner({
             )}
           </div>
 
+          {/* Setup Mode Switcher (Custom Quiz vs Full Exam Simulation) */}
+          {examPreset && (
+            <div className="mt-5 grid gap-3 border-t border-zinc-100 pt-5 dark:border-zinc-800 sm:grid-cols-2">
+              <button
+                type="button"
+                onClick={() => setSetupMode('custom')}
+                className={cn(
+                  'rounded-xl border p-4 text-left transition-all',
+                  setupMode === 'custom'
+                    ? 'border-blue-600 bg-blue-50/70 ring-2 ring-blue-500/20 dark:border-blue-500 dark:bg-blue-950/30'
+                    : 'border-zinc-200 bg-zinc-50/60 hover:border-zinc-300 dark:border-zinc-800 dark:bg-zinc-950/40 dark:hover:border-zinc-700'
+                )}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-2 text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                    <SlidersHorizontal className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+                    Custom Practice / Scope Quiz
+                  </span>
+                </div>
+                <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+                  Pick specific domains, subjects, question scopes, and study or timed exam grading.
+                </p>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setSetupMode('simulation')}
+                className={cn(
+                  'rounded-xl border p-4 text-left transition-all',
+                  setupMode === 'simulation'
+                    ? 'border-blue-600 bg-blue-50/70 ring-2 ring-blue-500/20 dark:border-blue-500 dark:bg-blue-950/30'
+                    : 'border-zinc-200 bg-zinc-50/60 hover:border-zinc-300 dark:border-zinc-800 dark:bg-zinc-950/40 dark:hover:border-zinc-700'
+                )}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-2 text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                    <Timer className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+                    Full Exam Simulation
+                  </span>
+                  <span className="rounded-full border border-blue-500/30 bg-blue-500/10 px-2 py-0.5 font-mono text-[10px] font-semibold text-blue-700 dark:text-blue-300">
+                    {examPreset.minQuestions}–{examPreset.maxQuestions} Qs ·{' '}
+                    {getExamDurationMinutes(examPreset, nonEnglishAccommodation)} min
+                  </span>
+                </div>
+                <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+                  Official exam pacing, countdown timer with auto-submit, deferred feedback, and pass/fail score report.
+                </p>
+              </button>
+            </div>
+          )}
+
           {/* Multi-Topic Domain & Subject Selector */}
-          {!isSingleTopic && topics.length > 0 && (
+          {!isSingleTopic && setupMode === 'custom' && topics.length > 0 && (
             <div className="mt-5 border-t border-zinc-100 pt-5 dark:border-zinc-800">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
@@ -772,6 +1007,19 @@ export function ScopedQuizRunner({
           )}
         </div>
 
+        {setupMode === 'simulation' && examPreset ? (
+          <FullExamSetupPanel
+            preset={examPreset}
+            domains={domains}
+            availableQuestionCount={availableExamQuestionCount}
+            targetQuestionCount={simTargetCount}
+            nonEnglishAccommodation={nonEnglishAccommodation}
+            onChangeTargetCount={setSimTargetCount}
+            onToggleAccommodation={setNonEnglishAccommodation}
+            onStart={() => handleStartFullExam()}
+          />
+        ) : (
+        <>
         {/* Scope Selection Cards */}
         <div>
           <h3 className="mb-3 text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
@@ -924,6 +1172,8 @@ export function ScopedQuizRunner({
             </div>
           </div>
         </div>
+        </>
+        )}
       </div>
     );
   }
@@ -952,6 +1202,31 @@ export function ScopedQuizRunner({
             .map((q) => q.conceptTag ?? q.scope)
         )
       );
+
+    if (isActiveFullExam) {
+      return (
+        <FullExamResultsPanel
+          questions={questions}
+          answersById={answersById}
+          domains={domains}
+          summary={lastAttemptSummary}
+          elapsedSeconds={elapsedSeconds}
+          allottedSeconds={allottedSeconds}
+          nonEnglishAccommodation={activeExamAccommodation}
+          autoSubmitted={wasAutoSubmitted}
+          passingScorePercent={examPreset?.passingScorePercent}
+          missedConcepts={missedConcepts}
+          formatScopeLabel={formatScopeLabel}
+          onRetake={handleRetakeFreshPool}
+          onBackToSetup={() => {
+            setIsActiveFullExam(false);
+            setWasAutoSubmitted(false);
+            setSetupMode('simulation');
+            setPhase('setup');
+          }}
+        />
+      );
+    }
 
     const isMastered = scorePercent >= MASTERY_THRESHOLD_PERCENT;
     const isPartial = scorePercent >= 50 && scorePercent < MASTERY_THRESHOLD_PERCENT;
@@ -1328,18 +1603,47 @@ export function ScopedQuizRunner({
       )}
 
       {/* Progress & Timer Header */}
-      <div className="rounded-xl border border-zinc-200 bg-white p-4 shadow-sm dark:border-zinc-800 dark:bg-zinc-900/70">
+      <div
+        className={cn(
+          'rounded-xl border border-zinc-200 bg-white p-4 shadow-sm dark:border-zinc-800 dark:bg-zinc-900/70',
+          isActiveFullExam && 'sticky top-16 z-20 backdrop-blur supports-[backdrop-filter]:bg-white/95 dark:supports-[backdrop-filter]:bg-zinc-900/95'
+        )}
+      >
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2.5">
             <span className="font-mono text-xs font-semibold text-zinc-900 dark:text-zinc-100">
               Question {currentIndex + 1} / {questions.length}
             </span>
-            <span className="rounded-md border border-zinc-200 bg-zinc-50 px-2 py-0.5 text-[11px] font-medium text-zinc-600 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">
-              {mode === 'study' ? 'Study Mode' : 'Exam Mode'}
+            <span
+              className={cn(
+                'rounded-md border px-2 py-0.5 text-[11px] font-medium',
+                isActiveFullExam
+                  ? 'border-blue-500/30 bg-blue-500/10 text-blue-700 dark:text-blue-300'
+                  : 'border-zinc-200 bg-zinc-50 text-zinc-600 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300'
+              )}
+            >
+              {isActiveFullExam
+                ? 'Full Exam Simulation'
+                : mode === 'study'
+                  ? 'Study Mode'
+                  : 'Exam Mode'}
             </span>
-            <span className="rounded-md border border-blue-500/25 bg-blue-500/10 px-2 py-0.5 text-[11px] font-medium text-blue-700 dark:text-blue-300">
-              {formatScopeLabel(currentQuestion.scope)}
-            </span>
+            {isActiveFullExam && activeExamAccommodation && (
+              <span className="inline-flex items-center gap-1 rounded-md border border-blue-500/25 bg-blue-500/10 px-2 py-0.5 text-[11px] font-medium text-blue-700 dark:text-blue-300">
+                <Globe className="h-3 w-3" />
+                +30 min
+              </span>
+            )}
+            {isActiveFullExam && activeExamFallback && (
+              <span className="rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
+                All {questions.length} available Qs
+              </span>
+            )}
+            {!isActiveFullExam && (
+              <span className="rounded-md border border-blue-500/25 bg-blue-500/10 px-2 py-0.5 text-[11px] font-medium text-blue-700 dark:text-blue-300">
+                {formatScopeLabel(currentQuestion.scope)}
+              </span>
+            )}
             {currentQuestion.isDynamic && (
               <span className="inline-flex items-center gap-1 rounded-md border border-violet-500/30 bg-violet-500/10 px-2 py-0.5 font-mono text-[10px] font-semibold text-violet-700 dark:text-violet-300">
                 <Sparkles className="h-2.5 w-2.5" />
@@ -1348,18 +1652,70 @@ export function ScopedQuizRunner({
             )}
           </div>
 
-          <div className="flex items-center gap-4">
-            <span className="inline-flex items-center gap-1.5 font-mono text-xs text-zinc-600 dark:text-zinc-300">
-              <Clock className="h-3.5 w-3.5 text-zinc-400" />
-              {formatDuration(elapsedSeconds)}
-            </span>
+          <div className="flex flex-wrap items-center gap-3">
+            {isActiveFullExam ? (
+              (() => {
+                const warnThreshold =
+                  examPreset?.warningThresholdSeconds ?? 15 * 60;
+                const critThreshold =
+                  examPreset?.criticalThresholdSeconds ?? 5 * 60;
+                const isCritical = remainingSeconds <= critThreshold;
+                const isWarning = !isCritical && remainingSeconds <= warnThreshold;
+
+                return (
+                  <span
+                    role="timer"
+                    aria-live="off"
+                    aria-label="Time remaining"
+                    className={cn(
+                      'inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 font-mono text-xs font-bold tabular-nums transition-colors',
+                      isCritical
+                        ? 'border-rose-500/50 bg-rose-50 text-rose-700 dark:border-rose-500/50 dark:bg-rose-950/50 dark:text-rose-300'
+                        : isWarning
+                          ? 'border-amber-500/50 bg-amber-50 text-amber-800 dark:border-amber-500/50 dark:bg-amber-950/50 dark:text-amber-300'
+                          : 'border-zinc-200 bg-zinc-50 text-zinc-900 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100'
+                    )}
+                  >
+                    {isCritical && (
+                      <span className="h-2 w-2 animate-pulse rounded-full bg-rose-500" />
+                    )}
+                    <Timer className="h-3.5 w-3.5" />
+                    {formatCountdown(remainingSeconds)}
+                  </span>
+                );
+              })()
+            ) : (
+              <span className="inline-flex items-center gap-1.5 font-mono text-xs text-zinc-600 dark:text-zinc-300">
+                <Clock className="h-3.5 w-3.5 text-zinc-400" />
+                {formatDuration(elapsedSeconds)}
+              </span>
+            )}
+
+            {isActiveFullExam && (
+              <button
+                type="button"
+                onClick={() => handleFinishQuiz()}
+                className="rounded-lg bg-emerald-600 px-3 py-1 text-xs font-semibold text-white transition-colors hover:bg-emerald-700"
+              >
+                Submit ({answeredCount}/{questions.length})
+              </button>
+            )}
+
             <button
               type="button"
-              onClick={() =>
-                onReturnToLesson && (isSectionVerification || isWeaknessDrill)
-                  ? onReturnToLesson()
-                  : setPhase('setup')
-              }
+              onClick={() => {
+                deadlineMsRef.current = null;
+                autoSubmittedRef.current = false;
+                if (
+                  onReturnToLesson &&
+                  (isSectionVerification || isWeaknessDrill)
+                ) {
+                  onReturnToLesson();
+                } else {
+                  setIsActiveFullExam(false);
+                  setPhase('setup');
+                }
+              }}
               className="text-xs font-medium text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100"
             >
               Exit Quiz
@@ -1375,7 +1731,12 @@ export function ScopedQuizRunner({
         </div>
 
         {/* Question Jump Strip */}
-        <div className="mt-3 flex flex-wrap gap-1.5">
+        <div
+          className={cn(
+            'mt-3 flex flex-wrap gap-1.5',
+            isActiveFullExam && 'max-h-20 overflow-y-auto pr-1'
+          )}
+        >
           {questions.map((q, idx) => {
             const hasAns = (answersById[q.id] ?? []).length > 0;
             const checked = Boolean(checkedById[q.id]);
@@ -1598,7 +1959,7 @@ export function ScopedQuizRunner({
             ) : (
               <button
                 type="button"
-                onClick={handleFinishQuiz}
+                onClick={() => handleFinishQuiz()}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700"
               >
                 <CheckCircle2 className="h-4 w-4" />
