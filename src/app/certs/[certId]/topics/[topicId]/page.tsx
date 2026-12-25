@@ -13,7 +13,7 @@ import {
 
 interface TopicPageProps {
   params: Promise<{ certId: string; topicId: string }>;
-  searchParams?: Promise<{ tab?: string; section?: string }>;
+  searchParams?: Promise<{ tab?: string; section?: string; step?: string }>;
 }
 
 export async function generateMetadata({
@@ -68,6 +68,11 @@ export default async function TopicPage({
     typeof resolvedSearchParams?.section === 'string'
       ? resolvedSearchParams.section
       : undefined;
+  const parsedStep =
+    typeof resolvedSearchParams?.step === 'string'
+      ? Number.parseInt(resolvedSearchParams.step, 10)
+      : NaN;
+  const initialStepIndex = Number.isFinite(parsedStep) ? parsedStep : undefined;
 
   return (
     <SubjectWorkspace
@@ -78,6 +83,7 @@ export default async function TopicPage({
       relatedTopics={relatedTopics}
       initialTab={initialTab}
       initialSectionId={initialSectionId}
+      initialStepIndex={initialStepIndex}
     />
   );
 }

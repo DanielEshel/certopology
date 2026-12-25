@@ -29,17 +29,25 @@ import {
 import { MASTERY_THRESHOLD_PERCENT, useStudyStore } from '@/lib/store';
 import { cn, getDifficultyBadgeClasses } from '@/lib/utils';
 import { LabTopologyPlanner } from '@/components/lab/LabTopologyPlanner';
+import { Gns3BridgeDebugPanel } from '@/lib/gns3/Gns3BridgeDebugPanel';
+import { LabGns3Workspace } from '@/lib/gns3/LabGns3Workspace';
+import {
+  adaptLabStepToGns3Manifest,
+  getLabStepsMeta,
+} from '@/lib/gns3/labAdapter';
 
 export interface DynamicLabBuilderProps {
   topic: Topic;
   allTopics: (Topic | TopicNavRef)[];
   showTopicSwitcher?: boolean;
+  initialStepIndex?: number;
 }
 
 export function DynamicLabBuilder({
   topic,
   allTopics,
   showTopicSwitcher = false,
+  initialStepIndex,
 }: DynamicLabBuilderProps) {
   const { hydrated, masteredTopicIds, getTopicStatus } = useStudyStore();
 
@@ -107,6 +115,45 @@ export function DynamicLabBuilder({
     [activeTopic.id]
   );
 
+  const stepsMeta = useMemo(
+    () => getLabStepsMeta(topologyPlan),
+    [topologyPlan]
+  );
+
+  const maxStepIndex = useMemo(
+    () => stepsMeta.reduce((max, s) => Math.max(max, s.stepIndex), 0),
+    [stepsMeta]
+  );
+
+  const [activeStepIndex, setActiveStepIndex] = useState<number>(() => {
+    if (typeof initialStepIndex === 'number' && Number.isFinite(initialStepIndex)) {
+      return Math.max(0, Math.min(initialStepIndex, maxStepIndex));
+    }
+    return topologyPlan.steps.length > 0 ? 1 : 0;
+  });
+
+  useEffect(() => {
+    if (typeof initialStepIndex === 'number' && Number.isFinite(initialStepIndex)) {
+      setActiveStepIndex(Math.max(0, Math.min(initialStepIndex, maxStepIndex)));
+    } else {
+      setActiveStepIndex(topologyPlan.steps.length > 0 ? 1 : 0);
+    }
+  }, [activeTopic.id, initialStepIndex, maxStepIndex, topologyPlan.steps.length]);
+
+  const gns3Manifest = useMemo(
+    () => adaptLabStepToGns3Manifest(activeTopic, topologyPlan, activeStepIndex),
+    [activeTopic, topologyPlan, activeStepIndex]
+  );
+
+  const getManifestForStep = useMemo(
+    () => (stepIdx: number) => adaptLabStepToGns3Manifest(activeTopic, topologyPlan, stepIdx),
+    [activeTopic, topologyPlan]
+  );
+
+  const labRoute = showTopicSwitcher
+    ? `/certs/${activeTopic.certId}/lab-builder?topic=${activeTopic.id}`
+    : `/certs/${activeTopic.certId}/topics/${activeTopic.id}?tab=lab`;
+
   const outgoingExtensions = useMemo(
     () => getLabsExtendedByTopic(activeTopic.id),
     [activeTopic.id]
@@ -169,7 +216,7 @@ export function DynamicLabBuilder({
   return (
     <div className="space-y-8">
       {/* Topic Switcher (Standalone Lab Builder Page) */}
-      {showTopicSwitcher && allTopics.length > 0 && (
+      {showTopicSwitcher && allTopics.length > 0 ? (
         <section className="rounded-xl border border-zinc-200 bg-white p-5 shadow-sm dark:border-zinc-800 dark:bg-zinc-900/70">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
@@ -206,10 +253,25 @@ export function DynamicLabBuilder({
                 <span>Open Subject</span>
                 <ArrowRight className="h-3.5 w-3.5" />
               </Link>
+              <Gns3BridgeDebugPanel />
             </div>
           </div>
         </section>
+      ) : (
+        <div className="flex justify-end">
+          <Gns3BridgeDebugPanel />
+        </div>
       )}
+
+      {/* Per-Lab GNS3 Workspace (Deploy, Step Progression, Base Config, Rollback, Verify) */}
+      <LabGns3Workspace
+        manifest={gns3Manifest}
+        stepsMeta={stepsMeta}
+        activeStepIndex={activeStepIndex}
+        onSelectStep={setActiveStepIndex}
+        getManifestForStep={getManifestForStep}
+        labRoute={labRoute}
+      />
 
       {/* Centerpiece Interactive Topology Planner & Single-Step Form */}
       <LabTopologyPlanner
@@ -218,6 +280,8 @@ export function DynamicLabBuilder({
         coreStepInstructions={activeTopic.labGuide.steps.map(
           (s) => s.instruction
         )}
+        activeStep={activeStepIndex}
+        onStepChange={setActiveStepIndex}
       />
 
       {/* Unlocked Cumulative Integration Composer */}

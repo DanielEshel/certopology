@@ -8,6 +8,7 @@ import { ArrowLeft, Menu, Moon, Search, Sun, X } from 'lucide-react';
 import { AccountMenu } from '@/components/auth/AccountMenu';
 import { getCertificationById } from '@/data/certifications';
 import { useAuth } from '@/lib/auth';
+import { useAllLabGns3Sessions } from '@/lib/gns3/labSessionStore';
 import { useStudyStore } from '@/lib/store';
 import { cn } from '@/lib/utils';
 import { useTheme } from './ThemeProvider';
@@ -22,6 +23,7 @@ interface NavLinkItem {
   href: string;
   active: boolean;
   badgeCount?: number;
+  liveDotCount?: number;
 }
 
 function CertopologyMark() {
@@ -80,6 +82,8 @@ export function Navbar() {
   const { theme, toggleTheme } = useTheme();
   const { isDevEnv } = useAuth();
   const { hydrated, getWeakConcepts } = useStudyStore();
+  const activeGns3Sessions = useAllLabGns3Sessions();
+  const activeGns3Count = activeGns3Sessions.length;
   const [searchOpen, setSearchOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -131,6 +135,12 @@ export function Navbar() {
           active: pathname.startsWith('/certs/ccna-200-301'),
         },
         {
+          label: 'GNS3 Labs',
+          href: '/gns3',
+          active: pathname.startsWith('/gns3'),
+          liveDotCount: activeGns3Count,
+        },
+        {
           label: 'AI Interface',
           href: '/ai',
           active: pathname.startsWith('/ai'),
@@ -166,6 +176,12 @@ export function Navbar() {
           active: pathname.startsWith(`${baseHref}/lab-builder`),
         },
         {
+          label: 'GNS3 Labs',
+          href: '/gns3',
+          active: pathname.startsWith('/gns3'),
+          liveDotCount: activeGns3Count,
+        },
+        {
           label: 'AI Interface',
           href: '/ai',
           active: pathname.startsWith('/ai'),
@@ -185,7 +201,7 @@ export function Navbar() {
         active: false,
       },
     ];
-  }, [activeCert, pathname, weakConceptsCount]);
+  }, [activeCert, pathname, weakConceptsCount, activeGns3Count]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -272,13 +288,19 @@ export function Navbar() {
                       key={item.href}
                       href={item.href}
                       className={cn(
-                        'rounded-md px-2.5 py-1.5 text-[13px] font-medium transition-colors',
+                        'inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[13px] font-medium transition-colors',
                         item.active
                           ? 'bg-zinc-100 text-zinc-950 dark:bg-zinc-800/80 dark:text-zinc-50'
                           : 'text-zinc-600 hover:bg-zinc-100/70 hover:text-zinc-950 dark:text-zinc-400 dark:hover:bg-zinc-800/50 dark:hover:text-zinc-50'
                       )}
                     >
-                      {item.label}
+                      <span>{item.label}</span>
+                      {item.liveDotCount && item.liveDotCount > 0 ? (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 font-mono text-[10px] leading-none font-semibold text-emerald-700 dark:border-emerald-800/70 dark:bg-emerald-950/60 dark:text-emerald-300">
+                          <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                          {item.liveDotCount}
+                        </span>
+                      ) : null}
                     </Link>
                   ))}
                 </nav>
@@ -304,6 +326,12 @@ export function Navbar() {
                   )}
                 >
                   <span>{item.label}</span>
+                  {item.liveDotCount && item.liveDotCount > 0 ? (
+                    <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 font-mono text-[10px] leading-none font-semibold text-emerald-700 dark:border-emerald-800/70 dark:bg-emerald-950/60 dark:text-emerald-300">
+                      <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                      {item.liveDotCount}
+                    </span>
+                  ) : null}
                   {item.badgeCount && item.badgeCount > 0 ? (
                     <span className="inline-flex min-w-[18px] items-center justify-center rounded-full border border-rose-200 bg-rose-50 px-1.5 py-0.5 font-mono text-[10px] leading-none font-semibold text-rose-700 dark:border-rose-800/70 dark:bg-rose-950/60 dark:text-rose-300">
                       {item.badgeCount}
@@ -397,6 +425,12 @@ export function Navbar() {
                   )}
                 >
                   <span>{item.label}</span>
+                  {item.liveDotCount && item.liveDotCount > 0 ? (
+                    <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 font-mono text-[10px] leading-none font-semibold text-emerald-700 dark:border-emerald-800/70 dark:bg-emerald-950/60 dark:text-emerald-300">
+                      <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                      {item.liveDotCount}
+                    </span>
+                  ) : null}
                   {item.badgeCount && item.badgeCount > 0 ? (
                     <span className="inline-flex min-w-[20px] items-center justify-center rounded-full border border-rose-200 bg-rose-50 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-rose-700 dark:border-rose-800/70 dark:bg-rose-950/60 dark:text-rose-300">
                       {item.badgeCount}

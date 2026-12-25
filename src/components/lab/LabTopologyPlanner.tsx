@@ -54,6 +54,8 @@ export interface LabTopologyPlannerProps {
   plan: LabTopologyPlan;
   activeIntegrations?: LabIntegrationModule[];
   coreStepInstructions?: string[];
+  activeStep?: number;
+  onStepChange?: (step: number) => void;
 }
 
 
@@ -1436,6 +1438,8 @@ export function LabTopologyPlanner({
   plan,
   activeIntegrations = [],
   coreStepInstructions = [],
+  activeStep,
+  onStepChange,
 }: LabTopologyPlannerProps) {
   const stepFormRef = useRef<HTMLDivElement | null>(null);
 
@@ -1465,7 +1469,7 @@ export function LabTopologyPlanner({
   );
 
   const [currentStep, setCurrentStep] = useState<number>(() =>
-    plan.steps.length > 0 ? 1 : 0
+    activeStep !== undefined ? activeStep : plan.steps.length > 0 ? 1 : 0
   );
   const [selectedDeviceId, setSelectedDeviceId] = useState<string | null>(
     plan.devices[0]?.id ?? null
@@ -1481,9 +1485,17 @@ export function LabTopologyPlanner({
 
   useEffect(() => {
     setSelectedDeviceId(plan.devices[0]?.id ?? null);
-    setCurrentStep(plan.steps.length > 0 ? 1 : 0);
+    if (activeStep === undefined) {
+      setCurrentStep(plan.steps.length > 0 ? 1 : 0);
+    }
     setIsStepSolutionRevealed(false);
-  }, [plan.topicId, plan.devices, plan.steps.length]);
+  }, [plan.topicId, plan.devices, plan.steps.length, activeStep]);
+
+  useEffect(() => {
+    if (activeStep !== undefined) {
+      setCurrentStep(clamp(activeStep, 0, totalSteps));
+    }
+  }, [activeStep, totalSteps]);
 
   useEffect(() => {
     setCurrentStep((prev) => Math.min(prev, totalSteps));
@@ -1628,6 +1640,7 @@ export function LabTopologyPlanner({
     const clamped = clamp(nextStep, 0, totalSteps);
     setIsStepSolutionRevealed(false);
     setCurrentStep(clamped);
+    onStepChange?.(clamped);
     if (scrollToForm && stepFormRef.current) {
       stepFormRef.current.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     }

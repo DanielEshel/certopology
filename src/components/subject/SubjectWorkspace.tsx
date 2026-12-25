@@ -65,6 +65,7 @@ export interface SubjectWorkspaceProps {
   relatedTopics: TopicNavRef[];
   initialTab?: WorkspaceTab;
   initialSectionId?: string;
+  initialStepIndex?: number;
 }
 
 export function SubjectWorkspace({
@@ -75,6 +76,7 @@ export function SubjectWorkspace({
   relatedTopics,
   initialTab = 'deep-dive',
   initialSectionId,
+  initialStepIndex,
 }: SubjectWorkspaceProps) {
   const {
     hydrated,
@@ -460,7 +462,11 @@ export function SubjectWorkspace({
         )}
 
         {activeTab === 'lab' && (
-          <DynamicLabBuilder topic={topic} allTopics={allTopics} />
+          <DynamicLabBuilder
+            topic={topic}
+            allTopics={allTopics}
+            initialStepIndex={initialStepIndex}
+          />
         )}
       </main>
     </div>

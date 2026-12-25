@@ -5,13 +5,20 @@ import {
   BRIDGE_CHANNEL,
   type BridgeAction,
   type BridgeActionMap,
+  type DeployDrawingSpec,
   type DeployLabPayload,
   type ExtToPageMessage,
   type Gns3ConnectionStatus,
   type GradeLabPayload,
+  type NodeBootProbeInfo,
   type PageToExtMessage,
+  type ProbeNodesPayload,
   type ProgressEvent,
+  type PushConfigPayload,
+  type RestoreBaselinePayload,
+  type SaveBaselinePayload,
 } from './protocol';
+import { MIN_BRIDGE_PROTOCOL_VERSION } from './extensionConfig';
 
 interface PendingCall {
   resolve: (value: unknown) => void;
@@ -22,10 +29,40 @@ interface PendingCall {
 export function useGns3Bridge() {
   const [isInstalled, setIsInstalled] = useState(false);
   const [extensionVersion, setExtensionVersion] = useState<string | null>(null);
+  const [protocolVersion, setProtocolVersion] = useState<number | null>(null);
   const [status, setStatus] = useState<Gns3ConnectionStatus | null>(null);
   const [progress, setProgress] = useState<ProgressEvent | null>(null);
+  const [liveNodeStatuses, setLiveNodeStatuses] = useState<Record<string, NodeBootProbeInfo>>({});
 
   const pendingRef = useRef<Map<string, PendingCall>>(new Map());
+  const retryTimersRef = useRef<number[]>([]);
+
+  const isOutdated =
+    isInstalled && (protocolVersion ?? 1) < MIN_BRIDGE_PROTOCOL_VERSION;
+
+  const clearRetryTimers = useCallback(() => {
+    while (retryTimersRef.current.length > 0) {
+      const id = retryTimersRef.current.pop();
+      if (id !== undefined) window.clearTimeout(id);
+    }
+  }, []);
+
+  const rediscover = useCallback(() => {
+    if (typeof window === 'undefined') return;
+    clearRetryTimers();
+    const sendDiscover = () => {
+      const discover: PageToExtMessage = {
+        channel: BRIDGE_CHANNEL,
+        direction: 'page-to-ext',
+        kind: 'DISCOVER',
+      };
+      window.postMessage(discover, window.location.origin);
+    };
+    sendDiscover();
+    for (const delayMs of [300, 1000, 2500]) {
+      retryTimersRef.current.push(window.setTimeout(sendDiscover, delayMs));
+    }
+  }, [clearRetryTimers]);
 
   const call = useCallback(
     <A extends BridgeAction>(
@@ -67,14 +104,23 @@ export function useGns3Bridge() {
       const msg = event.data as Partial<ExtToPageMessage> | null;
       if (!msg || msg.channel !== BRIDGE_CHANNEL || msg.direction !== 'ext-to-page') return;
 
-      if (msg.kind === 'READY' && msg.version) {
+      if (msg.kind === 'READY' && (msg.extensionVersion || msg.version)) {
+        clearRetryTimers();
         setIsInstalled(true);
-        setExtensionVersion(msg.version);
+        setExtensionVersion(msg.extensionVersion ?? msg.version ?? null);
+        setProtocolVersion(typeof msg.protocolVersion === 'number' ? msg.protocolVersion : 1);
         return;
       }
 
       if (msg.kind === 'PROGRESS' && msg.event) {
         setProgress(msg.event);
+        const nodeSt = msg.event.nodeStatus;
+        if (nodeSt) {
+          setLiveNodeStatuses((prev) => ({
+            ...prev,
+            [nodeSt.logicalId]: nodeSt,
+          }));
+        }
         return;
       }
 
@@ -87,23 +133,19 @@ export function useGns3Bridge() {
         if (msg.ok) {
           entry.resolve(msg.data);
         } else {
-          const err = new Error(msg.error?.message ?? 'Extension error');
-          err.name = msg.error?.code ?? 'BRIDGE_ERROR';
+          const bridgeError = 'error' in msg ? msg.error : undefined;
+          const err = new Error(bridgeError?.message ?? 'Extension error');
+          err.name = bridgeError?.code ?? 'BRIDGE_ERROR';
           entry.reject(err);
         }
       }
     };
 
     window.addEventListener('message', onMessage);
-
-    const discover: PageToExtMessage = {
-      channel: BRIDGE_CHANNEL,
-      direction: 'page-to-ext',
-      kind: 'DISCOVER',
-    };
-    window.postMessage(discover, window.location.origin);
+    rediscover();
 
     return () => {
+      clearRetryTimers();
       window.removeEventListener('message', onMessage);
       for (const [, entry] of pendingRef.current) {
         window.clearTimeout(entry.timer);
@@ -111,11 +153,17 @@ export function useGns3Bridge() {
       }
       pendingRef.current.clear();
     };
-  }, []);
+  }, [clearRetryTimers, rediscover]);
 
   const checkConnection = useCallback(async () => {
     const res = await call('GET_STATUS', undefined, 5_000);
     setStatus(res);
+    if (res.extensionVersion) {
+      setExtensionVersion(res.extensionVersion);
+    }
+    if (typeof res.protocolVersion === 'number') {
+      setProtocolVersion(res.protocolVersion);
+    }
     return res;
   }, [call]);
 
@@ -132,8 +180,35 @@ export function useGns3Bridge() {
   const gradeLab = useCallback(
     async (payload: GradeLabPayload) => {
       setProgress(null);
-      return call('GRADE_LAB', payload, 60_000);
+      return call('GRADE_LAB', payload, 120_000);
     },
+    [call],
+  );
+
+  const pushConfig = useCallback(
+    async (payload: PushConfigPayload) => {
+      setProgress(null);
+      return call('PUSH_CONFIG', payload, 240_000);
+    },
+    [call],
+  );
+
+  const probeNodes = useCallback(
+    async (payload: ProbeNodesPayload) => {
+      setProgress(null);
+      return call('PROBE_NODES', payload, (payload.bootTimeoutMs ?? 120_000) + 60_000);
+    },
+    [call],
+  );
+
+  const reloadNode = useCallback(
+    (projectId: string, gns3NodeId: string) =>
+      call('RELOAD_NODE', { projectId, gns3NodeId }, 15_000),
+    [call],
+  );
+
+  const checkProject = useCallback(
+    (projectId: string) => call('CHECK_PROJECT', { projectId }, 10_000),
     [call],
   );
 
@@ -142,15 +217,79 @@ export function useGns3Bridge() {
     [call],
   );
 
+  const openProjectTab = useCallback(
+    (url: string) => call('OPEN_PROJECT_TAB', { url }, 10_000),
+    [call],
+  );
+
+  const syncDrawings = useCallback(
+    (req: {
+      projectId: string;
+      previousDrawingIds?: string[];
+      drawings: DeployDrawingSpec[];
+    }) => call('SYNC_DRAWINGS', req, 30_000),
+    [call],
+  );
+
+  const listProjects = useCallback(
+    (certopologyOnly = true) => call('LIST_PROJECTS', { certopologyOnly }, 20_000),
+    [call],
+  );
+
+  const setProjectNodesState = useCallback(
+    (projectId: string, action: 'start' | 'stop' | 'close') =>
+      call('SET_PROJECT_NODES_STATE', { projectId, action }, 30_000),
+    [call],
+  );
+
+  const bulkTeardownLabs = useCallback(
+    async (projectIds: string[]) => {
+      setProgress(null);
+      return call('BULK_TEARDOWN_LABS', { projectIds }, Math.max(30_000, projectIds.length * 15_000));
+    },
+    [call],
+  );
+
+  const saveBaseline = useCallback(
+    async (payload: SaveBaselinePayload) => {
+      setProgress(null);
+      return call('SAVE_BASELINE', payload, 90_000);
+    },
+    [call],
+  );
+
+  const restoreBaseline = useCallback(
+    async (payload: RestoreBaselinePayload) => {
+      setProgress(null);
+      return call('RESTORE_BASELINE', payload, 120_000);
+    },
+    [call],
+  );
+
   return {
     isInstalled,
     extensionVersion,
+    protocolVersion,
+    isOutdated,
     status,
     progress,
+    liveNodeStatuses,
+    rediscover,
     checkConnection,
     listTemplates,
     deployLab,
+    probeNodes,
+    reloadNode,
+    pushConfig,
     gradeLab,
+    checkProject,
     teardownLab,
+    openProjectTab,
+    syncDrawings,
+    listProjects,
+    setProjectNodesState,
+    bulkTeardownLabs,
+    saveBaseline,
+    restoreBaseline,
   };
 }

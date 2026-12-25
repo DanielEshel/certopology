@@ -7,7 +7,7 @@ import { DynamicLabBuilder } from '@/components/lab/DynamicLabBuilder';
 
 interface CertLabBuilderPageProps {
   params: Promise<{ certId: string }>;
-  searchParams?: Promise<{ topic?: string }>;
+  searchParams?: Promise<{ topic?: string; step?: string }>;
 }
 
 export async function generateMetadata({
@@ -43,6 +43,11 @@ export default async function CertLabBuilderPage({
       : undefined;
   const primaryTopic =
     topics.find((t) => t.id === requestedTopicId) ?? topics[0];
+  const parsedStep =
+    typeof resolvedSearchParams?.step === 'string'
+      ? Number.parseInt(resolvedSearchParams.step, 10)
+      : NaN;
+  const initialStepIndex = Number.isFinite(parsedStep) ? parsedStep : undefined;
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:px-8">
@@ -105,6 +110,7 @@ export default async function CertLabBuilderPage({
           topic={primaryTopic}
           allTopics={topics}
           showTopicSwitcher
+          initialStepIndex={initialStepIndex}
         />
       ) : (
         <div className="rounded-xl border border-zinc-200 bg-white p-8 text-center shadow-sm dark:border-zinc-800 dark:bg-zinc-900/70">
