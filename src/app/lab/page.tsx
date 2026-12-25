@@ -12,6 +12,7 @@ import {
 import { SIMULATED_TOPOLOGIES } from '@/lib/emulator';
 import { cn, getProtocolBadgeClasses } from '@/lib/utils';
 import { LiveTopologyCanvas } from '@/components/topology/LiveTopologyCanvas';
+import { Gns3BridgeDebugPanel } from '@/lib/gns3/Gns3BridgeDebugPanel';
 
 export default function LabWorkbenchPage() {
   const [selectedPresetId, setSelectedPresetId] = useState<string>(
@@ -132,6 +133,9 @@ export default function LabWorkbenchPage() {
           Covers {activeTopology.topicIds.length} ENARSI subjects
         </span>
       </div>
+
+      {/* GNS3 Firefox Bridge (Dev) */}
+      <Gns3BridgeDebugPanel />
 
       {/* Live Topology Canvas + Inspector + GNS3 Modal */}
       <LiveTopologyCanvas topology={activeTopology} />
