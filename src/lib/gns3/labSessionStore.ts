@@ -33,7 +33,6 @@ export interface LabGns3Session {
   labRoute?: string;
   projectId: string;
   projectName: string;
-  projectPath?: string;
   projectFilename?: string;
   webUiUrl?: string;
   openTargetUsed?: Gns3OpenTarget;
@@ -183,7 +182,6 @@ export function createSessionFromDeploy(
     labRoute: meta?.labRoute,
     projectId: result.projectId,
     projectName: result.projectName,
-    projectPath: result.projectPath,
     projectFilename: result.projectFilename,
     webUiUrl: result.webUiUrl,
     openTargetUsed: result.openTargetUsed,

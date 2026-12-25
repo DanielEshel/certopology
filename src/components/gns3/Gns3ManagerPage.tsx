@@ -902,9 +902,9 @@ export function Gns3ManagerPage() {
                           <div className="font-semibold text-zinc-900 dark:text-zinc-100">
                             {proj.name}
                           </div>
-                          {proj.path && (
+                          {proj.filename && (
                             <div className="mt-0.5 max-w-md truncate font-mono text-[10px] text-zinc-500">
-                              {proj.path}
+                              {proj.filename}
                             </div>
                           )}
                         </td>

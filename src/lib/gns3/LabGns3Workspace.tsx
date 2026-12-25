@@ -1608,10 +1608,10 @@ export function LabGns3Workspace({
                           <span>{copiedKey === 'name' ? 'Copied' : 'Copy Name'}</span>
                         </button>
                       </div>
-                      {(session.projectPath || session.projectFilename) && (
+                      {session.projectFilename && (
                         <div className="mt-1 font-mono text-[11px] text-zinc-600 dark:text-zinc-400">
-                          {session.projectPath}
-                          {session.projectFilename ? `/${session.projectFilename}` : ''}
+                          {session.projectFilename} &middot; Open in GNS3 Desktop via{' '}
+                          <span className="font-sans font-semibold">Ctrl+N &rarr; Projects library</span>
                         </div>
                       )}
                     </div>

@@ -158,7 +158,6 @@ export interface DeployedNodeInfo {
 export interface DeployLabResult {
   projectId: string;
   projectName: string;
-  projectPath?: string;
   projectFilename?: string;
   nodes: Record<string, DeployedNodeInfo>;
   interfaceMap: Record<string, string>;
@@ -174,7 +173,6 @@ export interface Gns3ProjectSummary {
   projectId: string;
   name: string;
   status: 'opened' | 'closed';
-  path?: string;
   filename?: string;
   isCertopology: boolean;
   nodeCount?: number;

@@ -1035,37 +1035,30 @@ export function Gns3LabLauncher({
                         </div>
                       </div>
 
-                      {(deployedResult.projectPath || deployedResult.projectFilename) && (() => {
-                        const sep = deployedResult.projectPath?.includes('\\') ? '\\' : '/';
-                        const fullProjectFile =
-                          deployedResult.projectPath && deployedResult.projectFilename
-                            ? `${deployedResult.projectPath.replace(/[\\/]+$/, '')}${sep}${deployedResult.projectFilename}`
-                            : (deployedResult.projectPath ?? deployedResult.projectFilename ?? '');
-                        return (
-                          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-200 bg-white/70 px-3 py-1.5 font-mono text-[11px] text-zinc-600 dark:border-zinc-800 dark:bg-zinc-900/50 dark:text-zinc-400">
-                            <span className="truncate" title={fullProjectFile}>
-                              File: {fullProjectFile}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => handleCopyProjectPath(fullProjectFile)}
-                              className="inline-flex shrink-0 items-center gap-1 rounded border border-zinc-300 bg-white px-2 py-0.5 font-sans text-[10px] font-semibold text-zinc-700 hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700"
-                            >
-                              {copiedProjectPath ? (
-                                <>
-                                  <Check className="h-3 w-3 text-emerald-500" />
-                                  <span>Copied Path</span>
-                                </>
-                              ) : (
-                                <>
-                                  <Copy className="h-3 w-3" />
-                                  <span>Copy Path</span>
-                                </>
-                              )}
-                            </button>
-                          </div>
-                        );
-                      })()}
+                      {deployedResult.projectFilename && (
+                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-200 bg-white/70 px-3 py-1.5 font-mono text-[11px] text-zinc-600 dark:border-zinc-800 dark:bg-zinc-900/50 dark:text-zinc-400">
+                          <span className="truncate" title={deployedResult.projectFilename}>
+                            File: {deployedResult.projectFilename} (GNS3 Desktop: Ctrl+N &rarr; Projects library)
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleCopyProjectPath(deployedResult.projectFilename!)}
+                            className="inline-flex shrink-0 items-center gap-1 rounded border border-zinc-300 bg-white px-2 py-0.5 font-sans text-[10px] font-semibold text-zinc-700 hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700"
+                          >
+                            {copiedProjectPath ? (
+                              <>
+                                <Check className="h-3 w-3 text-emerald-500" />
+                                <span>Copied Filename</span>
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="h-3 w-3" />
+                                <span>Copy Filename</span>
+                              </>
+                            )}
+                          </button>
+                        </div>
+                      )}
 
                       {/* Interface Mapping Table */}
                       <div className="grid gap-4 md:grid-cols-2">
