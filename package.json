@@ -12,6 +12,8 @@
     "quiz:check:strict": "jiti scripts/quiz-qa/validate-questions.ts --strict",
     "lessons:check": "jiti scripts/content-qa/check-lessons.ts",
     "topology:check": "jiti scripts/content-qa/check-topology-layout.ts",
+    "ts-labs:build": "jiti scripts/ts-labs/materialize-and-validate.ts --materialize",
+    "ts-labs:check": "jiti scripts/ts-labs/materialize-and-validate.ts",
     "deploy:dev": "bash scripts/deploy/deploy-dev.sh",
     "deploy:prod": "bash scripts/deploy/deploy-prod.sh",
     "ship:dev": "bash scripts/deploy/ship-dev.sh",

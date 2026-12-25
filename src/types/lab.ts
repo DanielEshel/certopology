@@ -1,3 +1,5 @@
+import type { LabType } from './troubleshooting-lab';
+
 export type LabZoneColor =
   | 'emerald'
   | 'blue'
@@ -130,6 +132,7 @@ export interface LabTopologyStepOverlay {
 
 export interface LabTopologyPlan {
   topicId: string;
+  labType?: LabType;
   title: string;
   baseSummary: string;
   goalSummary: string;

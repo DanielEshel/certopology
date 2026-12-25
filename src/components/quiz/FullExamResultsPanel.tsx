@@ -16,13 +16,15 @@ import type { ExamDomainMeta } from '@/types/certification';
 import type { QuizAttemptSummary, QuizQuestion } from '@/types/quiz';
 import { DEFAULT_PASSING_SCORE_PERCENT } from '@/data/exam-simulation';
 import { gradeQuestion } from '@/lib/quiz-engine';
+import type { TroubleshootingLabGradeResult } from '@/lib/iosSimulator';
+import { TroubleshootingLabDebriefCard } from './TroubleshootingLabDebriefCard';
 import {
   cn,
   formatDuration,
   getDifficultyBadgeClasses,
 } from '@/lib/utils';
 
-type ReviewFilter = 'all' | 'incorrect' | 'unanswered' | 'correct';
+type ReviewFilter = 'all' | 'incorrect' | 'unanswered' | 'correct' | 'labs';
 
 export interface FullExamResultsPanelProps {
   questions: QuizQuestion[];
@@ -36,6 +38,9 @@ export interface FullExamResultsPanelProps {
   passingScorePercent?: number;
   missedConcepts: string[];
   formatScopeLabel: (scope: QuizQuestion['scope']) => string;
+  labGrades?: TroubleshootingLabGradeResult[];
+  gns3Installed?: boolean;
+  onOpenLabInGns3?: (labId: string) => void;
   onRetake: () => void;
   onBackToSetup: () => void;
 }
@@ -52,12 +57,15 @@ export function FullExamResultsPanel({
   passingScorePercent = DEFAULT_PASSING_SCORE_PERCENT,
   missedConcepts,
   formatScopeLabel,
+  labGrades = [],
+  gns3Installed = false,
+  onOpenLabInGns3,
   onRetake,
   onBackToSetup,
 }: FullExamResultsPanelProps) {
   const [reviewFilter, setReviewFilter] = useState<ReviewFilter>('all');
 
-  const total = questions.length;
+  const totalMcq = questions.length;
   const gradedItems = useMemo(
     () =>
       questions.map((q, index) => {
@@ -69,12 +77,15 @@ export function FullExamResultsPanel({
     [questions, answersById]
   );
 
-  const correctCount =
-    summary?.correctCount ?? gradedItems.filter((item) => item.isCorrect).length;
+  const mcqCorrectCount = gradedItems.filter((item) => item.isCorrect).length;
+  const labPassedCount = labGrades.filter((g) => g.passed).length;
+  const total = totalMcq + labGrades.length;
+  const correctCount = summary?.correctCount ?? mcqCorrectCount + labPassedCount;
   const unansweredCount = gradedItems.filter((item) => item.unanswered).length;
-  const incorrectCount = total - correctCount;
-  const exactScorePercent = total > 0 ? (correctCount / total) * 100 : 0;
-  const displayScorePercent = exactScorePercent.toFixed(1);
+  const incorrectCount = totalMcq - mcqCorrectCount;
+  const exactScorePercent =
+    summary?.scorePercent ?? (total > 0 ? (correctCount / total) * 100 : 0);
+  const displayScorePercent = Number(exactScorePercent).toFixed(1);
   const passed = exactScorePercent >= passingScorePercent;
 
   // Per-domain accuracy breakdown
@@ -122,6 +133,8 @@ export function FullExamResultsPanel({
         return gradedItems.filter((item) => item.unanswered);
       case 'correct':
         return gradedItems.filter((item) => item.isCorrect);
+      case 'labs':
+        return [];
       case 'all':
       default:
         return gradedItems;
@@ -177,9 +190,20 @@ export function FullExamResultsPanel({
             <h2 className="text-2xl font-bold tracking-tight text-zinc-900 dark:text-zinc-100 sm:text-3xl">
               {displayScorePercent}%{' '}
               <span className="text-lg font-semibold text-zinc-600 dark:text-zinc-300">
-                ({correctCount} of {total} correct)
+                ({correctCount} of {total} passed)
               </span>
             </h2>
+
+            {labGrades.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2 text-xs font-mono">
+                <span className="rounded border border-zinc-200 bg-white px-2 py-0.5 text-zinc-700 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300">
+                  MCQs: {mcqCorrectCount}/{totalMcq}
+                </span>
+                <span className="rounded border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300">
+                  Troubleshooting Labs: {labPassedCount}/{labGrades.length}
+                </span>
+              </div>
+            )}
 
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-zinc-700 dark:text-zinc-300">
               <span className="inline-flex items-center gap-1.5 font-mono text-xs">
@@ -324,11 +348,14 @@ export function FullExamResultsPanel({
             {(
               [
                 { id: 'all', label: `All (${total})` },
+                ...(labGrades.length > 0
+                  ? [{ id: 'labs' as const, label: `Labs (${labGrades.length})` }]
+                  : []),
                 { id: 'incorrect', label: `Missed (${incorrectCount})` },
                 ...(unansweredCount > 0
                   ? [{ id: 'unanswered' as const, label: `Unanswered (${unansweredCount})` }]
                   : []),
-                { id: 'correct', label: `Correct (${correctCount})` },
+                { id: 'correct', label: `Correct (${mcqCorrectCount})` },
               ] as { id: ReviewFilter; label: string }[]
             ).map((tab) => (
               <button
@@ -347,6 +374,19 @@ export function FullExamResultsPanel({
             ))}
           </div>
         </div>
+
+        {(reviewFilter === 'all' || reviewFilter === 'labs') && labGrades.length > 0 && (
+          <div className="space-y-4">
+            {labGrades.map((grade) => (
+              <TroubleshootingLabDebriefCard
+                key={grade.labId}
+                grade={grade}
+                gns3Installed={gns3Installed}
+                onOpenInGns3={onOpenLabInGns3}
+              />
+            ))}
+          </div>
+        )}
 
         {filteredItems.map(({ question: q, index: idx, selected, unanswered, isCorrect }) => (
           <div

@@ -9,7 +9,9 @@ import {
   Info,
   Play,
   ShieldCheck,
+  Terminal,
   Timer,
+  Zap,
 } from 'lucide-react';
 import type { ExamDomainMeta } from '@/types/certification';
 import type { ExamSimulationPreset } from '@/data/exam-simulation';
@@ -25,8 +27,16 @@ export interface FullExamSetupPanelProps {
   availableQuestionCount: number;
   targetQuestionCount: number;
   nonEnglishAccommodation: boolean;
+  availableLabCount?: number;
+  includeLabs?: boolean;
+  labCount?: number;
+  executionEngine?: 'simulator' | 'gns3';
+  gns3BridgeInstalled?: boolean;
   onChangeTargetCount: (count: number) => void;
   onToggleAccommodation: (enabled: boolean) => void;
+  onToggleIncludeLabs?: (enabled: boolean) => void;
+  onChangeLabCount?: (count: number) => void;
+  onChangeExecutionEngine?: (engine: 'simulator' | 'gns3') => void;
   onStart: () => void;
 }
 
@@ -36,8 +46,16 @@ export function FullExamSetupPanel({
   availableQuestionCount,
   targetQuestionCount,
   nonEnglishAccommodation,
+  availableLabCount = 0,
+  includeLabs = false,
+  labCount = 2,
+  executionEngine = 'simulator',
+  gns3BridgeInstalled = false,
   onChangeTargetCount,
   onToggleAccommodation,
+  onToggleIncludeLabs,
+  onChangeLabCount,
+  onChangeExecutionEngine,
   onStart,
 }: FullExamSetupPanelProps) {
   const standardMinutes = preset.standardDurationMinutes;
@@ -208,6 +226,105 @@ export function FullExamSetupPanel({
           </label>
         </div>
 
+        {/* Instant Troubleshooting Labs (Simlets) */}
+        {availableLabCount > 0 && onToggleIncludeLabs && (
+          <div className="mt-5 border-t border-zinc-100 pt-5 dark:border-zinc-800">
+            <label
+              htmlFor="exam-include-labs"
+              className={cn(
+                'flex cursor-pointer items-start gap-3.5 rounded-xl border p-4 transition-colors',
+                includeLabs
+                  ? 'border-emerald-500/70 bg-emerald-50/70 dark:border-emerald-500/60 dark:bg-emerald-950/25'
+                  : 'border-zinc-200 bg-zinc-50/60 hover:bg-zinc-100/70 dark:border-zinc-800 dark:bg-zinc-950/40 dark:hover:bg-zinc-900/60'
+              )}
+            >
+              <input
+                id="exam-include-labs"
+                type="checkbox"
+                checked={includeLabs}
+                onChange={(e) => onToggleIncludeLabs(e.target.checked)}
+                className="mt-0.5 h-4 w-4 shrink-0 rounded border-zinc-300 text-emerald-600 focus:ring-emerald-500 dark:border-zinc-600 dark:bg-zinc-900"
+              />
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Terminal className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                  <span className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                    Include Exam-Style Troubleshooting Labs (Simlets)
+                  </span>
+                  <span className="inline-flex items-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 font-mono text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+                    <Zap className="h-3 w-3" />
+                    0s Instant Load
+                  </span>
+                </div>
+                <p className="mt-1 text-xs leading-relaxed text-zinc-600 dark:text-zinc-400">
+                  Pre-built broken topologies weighted toward L2 Exam and L3 Cross-Topic cascading faults ({availableLabCount} unique troubleshooting labs available). Study Mode build labs are never mixed into exams.
+                </p>
+              </div>
+            </label>
+
+            {includeLabs && (
+              <div className="mt-3 flex flex-col gap-3 rounded-xl border border-zinc-200 bg-zinc-50/70 p-3.5 dark:border-zinc-800 dark:bg-zinc-950/40 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs font-semibold text-zinc-600 dark:text-zinc-300">
+                    Lab Count:
+                  </span>
+                  {[1, 2, 3].map((cnt) => {
+                    const disabled = cnt > availableLabCount;
+                    return (
+                      <button
+                        key={cnt}
+                        type="button"
+                        disabled={disabled}
+                        onClick={() => onChangeLabCount?.(cnt)}
+                        className={cn(
+                          'rounded-md border px-2.5 py-1 font-mono text-xs font-semibold transition-colors disabled:opacity-40',
+                          labCount === cnt
+                            ? 'border-emerald-600 bg-emerald-600 text-white'
+                            : 'border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300'
+                        )}
+                      >
+                        {cnt} {cnt === 1 ? 'Lab' : 'Labs'}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {gns3BridgeInstalled && onChangeExecutionEngine && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-xs font-semibold text-zinc-600 dark:text-zinc-300">
+                      Execution Engine:
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => onChangeExecutionEngine('simulator')}
+                      className={cn(
+                        'rounded-md border px-2.5 py-1 text-xs font-semibold transition-colors',
+                        executionEngine === 'simulator'
+                          ? 'border-blue-600 bg-blue-600 text-white'
+                          : 'border-zinc-200 bg-white text-zinc-700 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300'
+                      )}
+                    >
+                      Instant Simulator (Recommended)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onChangeExecutionEngine('gns3')}
+                      className={cn(
+                        'rounded-md border px-2.5 py-1 text-xs font-semibold transition-colors',
+                        executionEngine === 'gns3'
+                          ? 'border-violet-600 bg-violet-600 text-white'
+                          : 'border-zinc-200 bg-white text-zinc-700 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300'
+                      )}
+                    >
+                      Live GNS3 (Pre-Warm)
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Domain Weighting Preview */}
         {domains.length > 0 && (
           <div className="mt-5 border-t border-zinc-100 pt-5 dark:border-zinc-800">
@@ -268,7 +385,8 @@ export function FullExamSetupPanel({
             className="inline-flex w-full shrink-0 items-center justify-center gap-2 rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
           >
             <Play className="h-4 w-4" />
-            Start Full Exam ({effectiveQuestionCount} Qs ·{' '}
+            Start Full Exam ({effectiveQuestionCount} Qs
+            {includeLabs && availableLabCount > 0 ? ` + ${Math.min(labCount, availableLabCount)} Labs` : ''} ·{' '}
             {formatCountdown(effectiveSeconds)})
           </button>
         </div>

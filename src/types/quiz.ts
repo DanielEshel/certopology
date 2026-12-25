@@ -75,4 +75,5 @@ export interface QuizAttemptSummary {
   autoSubmitted?: boolean;
   passedExam?: boolean;
   passingScorePercent?: number;
+  labResults?: import('./troubleshooting-lab').TroubleshootingLabResultSummary[];
 }

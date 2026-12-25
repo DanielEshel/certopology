@@ -3,3 +3,4 @@ export * from './curriculum';
 export * from './quiz';
 export * from './topology';
 export * from './lab';
+export * from './troubleshooting-lab';

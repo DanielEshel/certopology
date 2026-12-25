@@ -16,6 +16,7 @@ import {
   GitFork,
   Globe,
   Layers,
+  Loader2,
   Play,
   RotateCcw,
   ShieldAlert,
@@ -55,8 +56,43 @@ import {
   formatDuration,
   getDifficultyBadgeClasses,
 } from '@/lib/utils';
+import dynamic from 'next/dynamic';
+import type { TroubleshootingDifficulty, TroubleshootingLabDefinition } from '@/types/troubleshooting-lab';
+import { getGoldenTopologyById } from '@/data/troubleshooting/golden';
+import { GENERATED_BROKEN_CONFIGS } from '@/data/troubleshooting/generated-broken-configs';
+import {
+  createSimulatorSession,
+  gradeLabSession,
+  resetLab,
+  type SimulatorSession,
+  type TroubleshootingLabGradeResult,
+} from '@/lib/iosSimulator';
+import {
+  getAvailableTroubleshootingLabCount,
+  selectTroubleshootingLabs,
+} from '@/lib/troubleshooting-selector';
+import { useExamGns3Prewarm } from '@/lib/gns3/useExamGns3Prewarm';
 import { FullExamResultsPanel } from './FullExamResultsPanel';
 import { FullExamSetupPanel } from './FullExamSetupPanel';
+import { TroubleshootingLabDebriefCard } from './TroubleshootingLabDebriefCard';
+
+const TroubleshootingLabWorkspace = dynamic(
+  () =>
+    import('./TroubleshootingLabWorkspace').then(
+      (mod) => mod.TroubleshootingLabWorkspace
+    ),
+  {
+    loading: () => (
+      <div className="rounded-xl border border-zinc-200 bg-white p-8 text-center text-sm text-zinc-500 dark:border-zinc-800 dark:bg-zinc-900/70">
+        Loading instant IOS simulator workspace...
+      </div>
+    ),
+  }
+);
+
+type SessionItem =
+  | { kind: 'mcq'; id: string; question: QuizQuestion }
+  | { kind: 'lab'; id: string; lab: TroubleshootingLabDefinition };
 
 export interface ScopedQuizRunnerProps {
   certId: string;
@@ -156,6 +192,7 @@ export function ScopedQuizRunner({
     getTopicBestScore,
     getSectionStatus,
     getRecentQuestionIds,
+    quizAttempts,
     hydrated,
   } = useStudyStore();
 
@@ -178,11 +215,23 @@ export function ScopedQuizRunner({
     [certId, examPreset]
   );
 
+  const prewarm = useExamGns3Prewarm();
+
   const [setupMode, setSetupMode] = useState<'custom' | 'simulation'>('custom');
   const [simTargetCount, setSimTargetCount] = useState<number>(
     () => examPreset?.defaultQuestions ?? 100
   );
   const [nonEnglishAccommodation, setNonEnglishAccommodation] = useState(false);
+
+  const [includeLabs, setIncludeLabs] = useState(true);
+  const [labsOnly, setLabsOnly] = useState(false);
+  const [labCount, setLabCount] = useState<number>(
+    certId === 'ccna-200-301' ? 2 : 2
+  );
+  const [labDifficulty, setLabDifficulty] = useState<TroubleshootingDifficulty | 'all'>('all');
+  const [executionEngine, setExecutionEngine] = useState<'simulator' | 'gns3'>('simulator');
+  const [activeUseGns3, setActiveUseGns3] = useState(false);
+  const [forcedSimulatorLabIds, setForcedSimulatorLabIds] = useState<string[]>([]);
 
   const [selectedTopicIds, setSelectedTopicIds] = useState<string[]>(() =>
     topics.map((t) => t.id)
@@ -196,6 +245,12 @@ export function ScopedQuizRunner({
 
   const [phase, setPhase] = useState<QuizPhase>('setup');
   const [questions, setQuestions] = useState<QuizQuestion[]>([]);
+  const [sessionItems, setSessionItems] = useState<SessionItem[]>([]);
+  const [activeLabs, setActiveLabs] = useState<TroubleshootingLabDefinition[]>([]);
+  const [labGradesById, setLabGradesById] = useState<Record<string, TroubleshootingLabGradeResult>>({});
+  const [, setLabSessionTick] = useState(0);
+  const labSessionsRef = useRef<Record<string, SimulatorSession>>({});
+
   const [currentIndex, setCurrentIndex] = useState(0);
   const [answersById, setAnswersById] = useState<Record<string, string[]>>({});
   const [checkedById, setCheckedById] = useState<Record<string, boolean>>({});
@@ -216,6 +271,42 @@ export function ScopedQuizRunner({
   const finishQuizRef = useRef<
     (opts?: { autoSubmitted?: boolean; elapsedSecondsOverride?: number }) => void
   >(() => {});
+
+  const availableCertLabCount = useMemo(
+    () => getAvailableTroubleshootingLabCount({ certId }),
+    [certId]
+  );
+
+  const availableScopedLabCount = useMemo(
+    () =>
+      getAvailableTroubleshootingLabCount({
+        certId,
+        topicIds: topicId
+          ? [topicId]
+          : selectedTopicIds.length > 0
+            ? selectedTopicIds
+            : undefined,
+        difficulty: labDifficulty,
+      }),
+    [certId, topicId, selectedTopicIds, labDifficulty]
+  );
+
+  const effectiveExecEngine: 'simulator' | 'gns3' =
+    prewarm.isBridgeInstalled ? executionEngine : 'simulator';
+
+  const getOrInitLabSession = useCallback(
+    (lab: TroubleshootingLabDefinition): SimulatorSession | null => {
+      const existing = labSessionsRef.current[lab.id];
+      if (existing) return existing;
+      const topology = getGoldenTopologyById(lab.baseTopologyId);
+      if (!topology) return null;
+      const preBuilt = GENERATED_BROKEN_CONFIGS[lab.id];
+      const created = createSimulatorSession(topology, lab, preBuilt);
+      labSessionsRef.current[lab.id] = created;
+      return created;
+    },
+    []
+  );
 
   // Keep simulation target count aligned if certId changes
   useEffect(() => {
@@ -322,24 +413,72 @@ export function ScopedQuizRunner({
       ? getSectionStatus(verificationSectionId)
       : null;
 
-  const launchBuiltQuiz = useCallback((built: QuizQuestion[]) => {
-    if (built.length === 0) return;
-    deadlineMsRef.current = null;
-    autoSubmittedRef.current = false;
-    setIsActiveFullExam(false);
-    setAllottedSeconds(0);
-    setRemainingSeconds(0);
-    setWasAutoSubmitted(false);
-    setActiveExamFallback(false);
-    setActiveExamAccommodation(false);
-    setQuestions(built);
-    setCurrentIndex(0);
-    setAnswersById({});
-    setCheckedById({});
-    setElapsedSeconds(0);
-    setLastAttemptSummary(null);
-    setPhase('active');
-  }, []);
+  const interleaveSessionItems = useCallback(
+    (mcqs: QuizQuestion[], labs: TroubleshootingLabDefinition[]): SessionItem[] => {
+      const items: SessionItem[] = mcqs.map((q) => ({ kind: 'mcq', id: q.id, question: q }));
+      if (labs.length === 0) return items;
+      if (items.length === 0) {
+        return labs.map((lab) => ({ kind: 'lab', id: lab.id, lab }));
+      }
+      // Place labs starting at index >= 3 (when >= 4 MCQs exist) so GNS3 pre-warm runs
+      // while the candidate answers initial MCQs.
+      const result: SessionItem[] = [...items];
+      const spacing = Math.max(3, Math.floor(items.length / (labs.length + 1)));
+      let inserted = 0;
+      for (let i = 0; i < labs.length; i += 1) {
+        const targetIdx = Math.min(result.length, Math.max(3, (i + 1) * spacing + inserted));
+        result.splice(targetIdx, 0, { kind: 'lab', id: labs[i].id, lab: labs[i] });
+        inserted += 1;
+      }
+      return result;
+    },
+    []
+  );
+
+  const triggerPrewarmIfEnabled = useCallback(
+    (labs: TroubleshootingLabDefinition[], engine: 'simulator' | 'gns3') => {
+      if (engine !== 'gns3' || !prewarm.isBridgeInstalled || labs.length === 0) return;
+      const firstLab = labs[0];
+      const topo = getGoldenTopologyById(firstLab.baseTopologyId);
+      if (!topo) return;
+      const broken = GENERATED_BROKEN_CONFIGS[firstLab.id] ?? {};
+      void prewarm.startPrewarm(topo, firstLab, broken);
+    },
+    [prewarm]
+  );
+
+  const launchBuiltQuiz = useCallback(
+    (
+      built: QuizQuestion[],
+      labs: TroubleshootingLabDefinition[] = [],
+      engine: 'simulator' | 'gns3' = 'simulator'
+    ) => {
+      if (built.length === 0 && labs.length === 0) return;
+      deadlineMsRef.current = null;
+      autoSubmittedRef.current = false;
+      labSessionsRef.current = {};
+      setLabGradesById({});
+      setForcedSimulatorLabIds([]);
+      setActiveUseGns3(engine === 'gns3' && prewarm.isBridgeInstalled);
+      setIsActiveFullExam(false);
+      setAllottedSeconds(0);
+      setRemainingSeconds(0);
+      setWasAutoSubmitted(false);
+      setActiveExamFallback(false);
+      setActiveExamAccommodation(false);
+      setQuestions(built);
+      setActiveLabs(labs);
+      setSessionItems(interleaveSessionItems(built, labs));
+      setCurrentIndex(0);
+      setAnswersById({});
+      setCheckedById({});
+      setElapsedSeconds(0);
+      setLastAttemptSummary(null);
+      setPhase('active');
+      triggerPrewarmIfEnabled(labs, engine);
+    },
+    [interleaveSessionItems, prewarm.isBridgeInstalled, triggerPrewarmIfEnabled]
+  );
 
   const handleStartFullExam = useCallback(
     (extraExcludeIds: string[] = []) => {
@@ -355,10 +494,28 @@ export function ScopedQuizRunner({
       });
       if (result.questions.length === 0) return;
 
+      const recentLabIds = quizAttempts
+        .filter((a) => a.certId === certId)
+        .flatMap((a) => a.labResults?.map((r) => r.labId) ?? [])
+        .slice(0, 12);
+      const selectedLabs =
+        includeLabs && availableCertLabCount > 0
+          ? selectTroubleshootingLabs({
+              certId,
+              count: Math.min(labCount, availableCertLabCount),
+              isFullExamSimulation: true,
+              excludeLabIds: recentLabIds,
+            })
+          : [];
+
       const durationSeconds =
         getExamDurationMinutes(examPreset, nonEnglishAccommodation) * 60;
       deadlineMsRef.current = Date.now() + durationSeconds * 1000;
       autoSubmittedRef.current = false;
+      labSessionsRef.current = {};
+      setLabGradesById({});
+      setForcedSimulatorLabIds([]);
+      setActiveUseGns3(effectiveExecEngine === 'gns3');
 
       setMode('exam');
       setIsActiveFullExam(true);
@@ -368,12 +525,15 @@ export function ScopedQuizRunner({
       setActiveExamFallback(result.usedFallback);
       setActiveExamAccommodation(nonEnglishAccommodation);
       setQuestions(result.questions);
+      setActiveLabs(selectedLabs);
+      setSessionItems(interleaveSessionItems(result.questions, selectedLabs));
       setCurrentIndex(0);
       setAnswersById({});
       setCheckedById({});
       setElapsedSeconds(0);
       setLastAttemptSummary(null);
       setPhase('active');
+      triggerPrewarmIfEnabled(selectedLabs, effectiveExecEngine);
     },
     [
       examPreset,
@@ -381,7 +541,14 @@ export function ScopedQuizRunner({
       simTargetCount,
       domains,
       nonEnglishAccommodation,
+      includeLabs,
+      availableCertLabCount,
+      labCount,
+      effectiveExecEngine,
       getRecentQuestionIds,
+      quizAttempts,
+      interleaveSessionItems,
+      triggerPrewarmIfEnabled,
     ]
   );
 
@@ -399,7 +566,7 @@ export function ScopedQuizRunner({
           targetCount: 10,
           excludeIds,
         });
-        launchBuiltQuiz(built);
+        launchBuiltQuiz(built, [], 'simulator');
         return;
       }
 
@@ -409,7 +576,7 @@ export function ScopedQuizRunner({
           weaknessDrillTargets,
           10
         );
-        launchBuiltQuiz(built);
+        launchBuiltQuiz(built, [], 'simulator');
         return;
       }
 
@@ -417,17 +584,38 @@ export function ScopedQuizRunner({
       const excludeIds = Array.from(
         new Set([...getRecentQuestionIds(recentKey), ...extraExcludeIds])
       );
-      const built = buildQuiz({
-        certId,
-        topicId,
-        topicIds: topicId ? undefined : selectedTopicIds,
-        scope,
-        count: questionLimit > 0 ? questionLimit : undefined,
-        shuffle: true,
-        includeDynamic: true,
-        excludeIds,
-      });
-      launchBuiltQuiz(built);
+      const recentLabIds = quizAttempts
+        .filter((a) => a.certId === certId)
+        .flatMap((a) => a.labResults?.map((r) => r.labId) ?? [])
+        .slice(0, 12);
+      const selectedLabs =
+        includeLabs && availableScopedLabCount > 0
+          ? selectTroubleshootingLabs({
+              certId,
+              topicIds: topicId
+                ? [topicId]
+                : selectedTopicIds.length > 0
+                  ? selectedTopicIds
+                  : undefined,
+              count: Math.min(labCount, availableScopedLabCount),
+              difficulty: labDifficulty,
+              excludeLabIds: recentLabIds,
+            })
+          : [];
+
+      const built = labsOnly
+        ? []
+        : buildQuiz({
+            certId,
+            topicId,
+            topicIds: topicId ? undefined : selectedTopicIds,
+            scope,
+            count: questionLimit > 0 ? questionLimit : undefined,
+            shuffle: true,
+            includeDynamic: true,
+            excludeIds,
+          });
+      launchBuiltQuiz(built, selectedLabs, effectiveExecEngine);
     },
     [
       isSectionVerification,
@@ -439,7 +627,14 @@ export function ScopedQuizRunner({
       selectedTopicIds,
       scope,
       questionLimit,
+      includeLabs,
+      labsOnly,
+      labCount,
+      labDifficulty,
+      availableScopedLabCount,
+      effectiveExecEngine,
       getRecentQuestionIds,
+      quizAttempts,
       launchBuiltQuiz,
     ]
   );
@@ -494,7 +689,14 @@ export function ScopedQuizRunner({
     );
   };
 
-  const currentQuestion = questions[currentIndex];
+  const currentItem: SessionItem | undefined =
+    sessionItems[currentIndex] ??
+    (questions[currentIndex]
+      ? { kind: 'mcq', id: questions[currentIndex].id, question: questions[currentIndex] }
+      : undefined);
+  const currentQuestion = currentItem?.kind === 'mcq' ? currentItem.question : undefined;
+  const currentLab = currentItem?.kind === 'lab' ? currentItem.lab : undefined;
+  const totalSessionCount = sessionItems.length > 0 ? sessionItems.length : questions.length;
   const currentSelected = currentQuestion
     ? answersById[currentQuestion.id] ?? []
     : [];
@@ -529,7 +731,6 @@ export function ScopedQuizRunner({
   const handleFinishQuiz = useCallback(
     (opts?: { autoSubmitted?: boolean; elapsedSecondsOverride?: number }) => {
       deadlineMsRef.current = null;
-      const total = questions.length;
       const questionResults: QuestionAttemptDetail[] = questions.map((q) => ({
         questionId: q.id,
         topicId: q.topicId,
@@ -538,7 +739,42 @@ export function ScopedQuizRunner({
         correct: gradeQuestion(q, answersById[q.id] ?? []),
       }));
 
-      const correctCount = questionResults.filter((r) => r.correct).length;
+      // Grade all active troubleshooting labs (prefer existing Live-GNS3 grade if already computed)
+      const computedLabGrades: Record<string, TroubleshootingLabGradeResult> = {
+        ...labGradesById,
+      };
+      for (const lab of activeLabs) {
+        if (!computedLabGrades[lab.id]) {
+          const sess = getOrInitLabSession(lab);
+          if (sess) {
+            computedLabGrades[lab.id] = gradeLabSession(sess);
+          }
+        }
+      }
+      setLabGradesById(computedLabGrades);
+
+      const labResults = activeLabs
+        .map((lab) => {
+          const g = computedLabGrades[lab.id];
+          if (!g) return null;
+          return {
+            labId: lab.id,
+            title: lab.title,
+            topicIds: lab.topicIds,
+            difficulty: lab.difficulty,
+            scorePercent: g.scorePercent,
+            passed: g.passed,
+            resolvedFaultCount: g.resolvedFaultCount,
+            totalFaultCount: g.totalFaultCount,
+            violatedConstraints: g.violatedConstraints,
+          };
+        })
+        .filter((item): item is NonNullable<typeof item> => Boolean(item));
+
+      const total = questions.length + labResults.length;
+      const mcqCorrect = questionResults.filter((r) => r.correct).length;
+      const labCorrect = labResults.filter((r) => r.passed).length;
+      const correctCount = mcqCorrect + labCorrect;
       const exactScorePercent = total > 0 ? (correctCount / total) * 100 : 0;
       const scorePercent = total > 0 ? Math.round(exactScorePercent) : 0;
       const passedMastery = scorePercent >= MASTERY_THRESHOLD_PERCENT;
@@ -549,9 +785,10 @@ export function ScopedQuizRunner({
       const finalDurationSeconds =
         opts?.elapsedSecondsOverride ?? elapsedSeconds;
       const missedConcepts = Array.from(
-        new Set(
-          questionResults.filter((r) => !r.correct).map((r) => r.conceptTag)
-        )
+        new Set([
+          ...questionResults.filter((r) => !r.correct).map((r) => r.conceptTag),
+          ...labResults.filter((r) => !r.passed).map((r) => r.topicIds[0] ?? 'troubleshooting'),
+        ])
       );
 
       if (opts?.autoSubmitted) {
@@ -578,6 +815,7 @@ export function ScopedQuizRunner({
         passedMastery,
         missedConcepts,
         questionResults,
+        ...(labResults.length > 0 ? { labResults } : {}),
         ...(isActiveFullExam
           ? {
               isFullExamSimulation: true,
@@ -598,6 +836,9 @@ export function ScopedQuizRunner({
     [
       questions,
       answersById,
+      activeLabs,
+      labGradesById,
+      getOrInitLabSession,
       verificationSectionId,
       examPreset,
       isActiveFullExam,
@@ -1014,8 +1255,16 @@ export function ScopedQuizRunner({
             availableQuestionCount={availableExamQuestionCount}
             targetQuestionCount={simTargetCount}
             nonEnglishAccommodation={nonEnglishAccommodation}
+            availableLabCount={availableCertLabCount}
+            includeLabs={includeLabs}
+            labCount={labCount}
+            executionEngine={effectiveExecEngine}
+            gns3BridgeInstalled={prewarm.isBridgeInstalled}
             onChangeTargetCount={setSimTargetCount}
             onToggleAccommodation={setNonEnglishAccommodation}
+            onToggleIncludeLabs={setIncludeLabs}
+            onChangeLabCount={setLabCount}
+            onChangeExecutionEngine={setExecutionEngine}
             onStart={() => handleStartFullExam()}
           />
         ) : (
@@ -1080,6 +1329,143 @@ export function ScopedQuizRunner({
           </div>
         </div>
 
+        {/* Instant Troubleshooting Labs Card */}
+        {availableCertLabCount > 0 && (
+          <div className="rounded-xl border border-zinc-200 bg-white p-5 shadow-sm dark:border-zinc-800 dark:bg-zinc-900/70">
+            <label
+              htmlFor="practice-include-labs"
+              className="flex cursor-pointer items-start justify-between gap-3"
+            >
+              <div className="flex items-start gap-3">
+                <input
+                  id="practice-include-labs"
+                  type="checkbox"
+                  checked={includeLabs}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    setIncludeLabs(checked);
+                    if (!checked) setLabsOnly(false);
+                  }}
+                  className="mt-0.5 h-4 w-4 shrink-0 rounded border-zinc-300 text-emerald-600 focus:ring-emerald-500 dark:border-zinc-600 dark:bg-zinc-900"
+                />
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Terminal className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                    <span className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                      Include Instant Troubleshooting Labs
+                    </span>
+                    <span className="inline-flex items-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 font-mono text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
+                      <Zap className="h-3 w-3" />
+                      0s Simulator · {availableScopedLabCount} matching
+                    </span>
+                  </div>
+                  <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
+                    Adds pre-configured broken topologies matching your selected topic(s) — Study Mode build labs are strictly excluded.
+                  </p>
+                </div>
+              </div>
+            </label>
+
+            {includeLabs && (
+              <div className="mt-4 flex flex-col gap-3 border-t border-zinc-100 pt-4 dark:border-zinc-800 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs font-semibold text-zinc-600 dark:text-zinc-300">
+                    Labs:
+                  </span>
+                  {[1, 2, 3].map((cnt) => (
+                    <button
+                      key={cnt}
+                      type="button"
+                      disabled={cnt > availableScopedLabCount}
+                      onClick={() => setLabCount(cnt)}
+                      className={cn(
+                        'rounded-md border px-2.5 py-1 font-mono text-xs font-semibold transition-colors disabled:opacity-40',
+                        labCount === cnt
+                          ? 'border-emerald-600 bg-emerald-600 text-white'
+                          : 'border-zinc-200 bg-zinc-50 text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-950/60 dark:text-zinc-300'
+                      )}
+                    >
+                      {cnt}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => setLabsOnly((prev) => !prev)}
+                    className={cn(
+                      'rounded-md border px-2.5 py-1 text-xs font-semibold transition-colors',
+                      labsOnly
+                        ? 'border-blue-600 bg-blue-600 text-white'
+                        : 'border-zinc-200 bg-zinc-50 text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-950/60 dark:text-zinc-300'
+                    )}
+                  >
+                    Labs Only
+                  </button>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-xs font-semibold text-zinc-600 dark:text-zinc-300">
+                    Tier:
+                  </span>
+                  {(
+                    [
+                      { id: 'all', label: 'All Tiers' },
+                      { id: 'foundational', label: 'L1' },
+                      { id: 'exam', label: 'L2' },
+                      { id: 'advanced', label: 'L3 Cross' },
+                    ] as const
+                  ).map((tier) => (
+                    <button
+                      key={tier.id}
+                      type="button"
+                      onClick={() => setLabDifficulty(tier.id)}
+                      className={cn(
+                        'rounded-md border px-2 py-1 text-xs font-medium transition-colors',
+                        labDifficulty === tier.id
+                          ? 'border-zinc-900 bg-zinc-900 text-white dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-900'
+                          : 'border-zinc-200 bg-zinc-50 text-zinc-600 dark:border-zinc-700 dark:bg-zinc-950/60 dark:text-zinc-300'
+                      )}
+                    >
+                      {tier.label}
+                    </button>
+                  ))}
+                </div>
+
+                {prewarm.isBridgeInstalled && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-xs font-semibold text-zinc-600 dark:text-zinc-300">
+                      Engine:
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setExecutionEngine('simulator')}
+                      className={cn(
+                        'rounded-md border px-2.5 py-1 text-xs font-semibold',
+                        executionEngine === 'simulator'
+                          ? 'border-blue-600 bg-blue-600 text-white'
+                          : 'border-zinc-200 bg-zinc-50 text-zinc-700 dark:border-zinc-700 dark:bg-zinc-950/60 dark:text-zinc-300'
+                      )}
+                    >
+                      Instant Simulator
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setExecutionEngine('gns3')}
+                      className={cn(
+                        'rounded-md border px-2.5 py-1 text-xs font-semibold',
+                        executionEngine === 'gns3'
+                          ? 'border-violet-600 bg-violet-600 text-white'
+                          : 'border-zinc-200 bg-zinc-50 text-zinc-700 dark:border-zinc-700 dark:bg-zinc-950/60 dark:text-zinc-300'
+                      )}
+                    >
+                      Live GNS3 (Pre-Warm)
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Mode & Question Count */}
         <div className="grid gap-4 rounded-xl border border-zinc-200 bg-white p-5 shadow-sm dark:border-zinc-800 dark:bg-zinc-900/70 md:grid-cols-2">
           <div>
@@ -1101,7 +1487,7 @@ export function ScopedQuizRunner({
                   Study Mode
                 </span>
                 <span className="mt-0.5 block text-xs text-zinc-500 dark:text-zinc-400">
-                  Check each answer immediately with RFC & CLI explanations
+                  Check each answer immediately with RFC &amp; CLI explanations
                 </span>
               </button>
               <button
@@ -1134,14 +1520,15 @@ export function ScopedQuizRunner({
                   (limit) => {
                     const label =
                       limit === 0 ? `All (${availableCount})` : `${limit} Qs`;
-                    const isActive = questionLimit === limit;
+                    const isActive = questionLimit === limit && !labsOnly;
                     return (
                       <button
                         key={limit}
                         type="button"
+                        disabled={labsOnly}
                         onClick={() => setQuestionLimit(limit)}
                         className={cn(
-                          'rounded-lg border px-3.5 py-2 font-mono text-xs font-medium transition-colors',
+                          'rounded-lg border px-3.5 py-2 font-mono text-xs font-medium transition-colors disabled:opacity-40',
                           isActive
                             ? 'border-blue-600 bg-blue-600 text-white dark:border-blue-500'
                             : 'border-zinc-200 bg-zinc-50 text-zinc-700 hover:bg-zinc-100 dark:border-zinc-800 dark:bg-zinc-950/60 dark:text-zinc-300'
@@ -1158,16 +1545,28 @@ export function ScopedQuizRunner({
             <div className="mt-4 flex items-center justify-end">
               <button
                 type="button"
-                disabled={availableCount === 0}
+                disabled={
+                  labsOnly
+                    ? availableScopedLabCount === 0
+                    : availableCount === 0 && !(includeLabs && availableScopedLabCount > 0)
+                }
                 onClick={() => handleStartQuiz()}
                 className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
               >
                 <Play className="h-4 w-4" />
                 Start {mode === 'study' ? 'Study Session' : 'Timed Exam'} (
-                {questionLimit > 0
-                  ? Math.min(questionLimit, availableCount)
-                  : availableCount}{' '}
-                Questions)
+                {labsOnly
+                  ? `${Math.min(labCount, availableScopedLabCount)} Labs`
+                  : `${
+                      questionLimit > 0
+                        ? Math.min(questionLimit, availableCount)
+                        : availableCount
+                    } Qs${
+                      includeLabs && availableScopedLabCount > 0
+                        ? ` + ${Math.min(labCount, availableScopedLabCount)} Labs`
+                        : ''
+                    }`}
+                )
               </button>
             </div>
           </div>
@@ -1182,16 +1581,27 @@ export function ScopedQuizRunner({
   // PHASE 3: RESULTS & BREAKDOWN
   // =========================================================================
   if (phase === 'results') {
-    const total = questions.length;
+    const labGradesList = activeLabs
+      .map((lab) => labGradesById[lab.id])
+      .filter((g): g is TroubleshootingLabGradeResult => Boolean(g));
+    const total = questions.length + labGradesList.length;
     const correctCount =
       lastAttemptSummary?.correctCount ??
       questions.reduce(
         (sum, q) => sum + (gradeQuestion(q, answersById[q.id] ?? []) ? 1 : 0),
         0
-      );
+      ) + labGradesList.filter((g) => g.passed).length;
     const scorePercent =
       lastAttemptSummary?.scorePercent ??
       (total > 0 ? Math.round((correctCount / total) * 100) : 0);
+
+    const handleOpenLabInGns3 = (labId: string) => {
+      const lab = activeLabs.find((l) => l.id === labId);
+      if (!lab) return;
+      const topo = getGoldenTopologyById(lab.baseTopologyId);
+      if (!topo) return;
+      void prewarm.openInGns3(topo, lab, GENERATED_BROKEN_CONFIGS[lab.id] ?? {});
+    };
 
     const missedConcepts =
       lastAttemptSummary?.missedConcepts ??
@@ -1217,6 +1627,9 @@ export function ScopedQuizRunner({
           passingScorePercent={examPreset?.passingScorePercent}
           missedConcepts={missedConcepts}
           formatScopeLabel={formatScopeLabel}
+          labGrades={labGradesList}
+          gns3Installed={prewarm.isBridgeInstalled}
+          onOpenLabInGns3={handleOpenLabInGns3}
           onRetake={handleRetakeFreshPool}
           onBackToSetup={() => {
             setIsActiveFullExam(false);
@@ -1293,7 +1706,7 @@ export function ScopedQuizRunner({
               )}
 
               <h2 className="text-2xl font-bold tracking-tight text-zinc-900 dark:text-zinc-100">
-                {scorePercent}% ({correctCount} of {total} correct)
+                {scorePercent}% ({correctCount} of {total} passed)
               </h2>
 
               {isSectionVerification ? (
@@ -1372,7 +1785,25 @@ export function ScopedQuizRunner({
           )}
         </div>
 
+        {/* Troubleshooting Lab Debriefs */}
+        {labGradesList.length > 0 && (
+          <div className="space-y-4">
+            <h3 className="text-sm font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+              Troubleshooting Lab Debriefs ({labGradesList.length})
+            </h3>
+            {labGradesList.map((grade) => (
+              <TroubleshootingLabDebriefCard
+                key={grade.labId}
+                grade={grade}
+                gns3Installed={prewarm.isBridgeInstalled}
+                onOpenInGns3={handleOpenLabInGns3}
+              />
+            ))}
+          </div>
+        )}
+
         {/* Question-by-Question Review */}
+        {questions.length > 0 && (
         <div className="space-y-4">
           <h3 className="text-sm font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
             Detailed Question Review
@@ -1494,30 +1925,40 @@ export function ScopedQuizRunner({
             );
           })}
         </div>
+        )}
       </div>
     );
   }
 
   // =========================================================================
-  // PHASE 2: ACTIVE QUIZ RUNNER
+  // PHASE 2: ACTIVE QUIZ RUNNER (MCQs + Instant Troubleshooting Labs)
   // =========================================================================
-  if (!currentQuestion) {
+  if (!currentItem) {
     return null;
   }
 
-  const isMulti =
-    currentQuestion.format === 'multi-select' ||
-    currentQuestion.correctOptionIds.length > 1;
-  const progressPercent = Math.round(
-    ((currentIndex + 1) / questions.length) * 100
-  );
-  const currentIsCorrect = isCurrentChecked
-    ? gradeQuestion(currentQuestion, currentSelected)
+  const isMulti = currentQuestion
+    ? currentQuestion.format === 'multi-select' ||
+      currentQuestion.correctOptionIds.length > 1
     : false;
-  const answeredCount = questions.filter(
+  const progressPercent = Math.round(
+    ((currentIndex + 1) / Math.max(1, totalSessionCount)) * 100
+  );
+  const currentIsCorrect =
+    currentQuestion && isCurrentChecked
+      ? gradeQuestion(currentQuestion, currentSelected)
+      : false;
+  const answeredMcqCount = questions.filter(
     (q) => (answersById[q.id] ?? []).length > 0
   ).length;
+  const checkedLabCount = activeLabs.filter((l) => Boolean(labGradesById[l.id])).length;
+  const answeredCount = answeredMcqCount + checkedLabCount;
   const hasAnyChecked = Object.values(checkedById).some(Boolean);
+
+  const firstLab = activeLabs[0];
+  const firstLabPrewarm = firstLab ? prewarm.prewarmByLabId[firstLab.id] : undefined;
+  const labNumberMap = new Map<string, number>();
+  activeLabs.forEach((l, i) => labNumberMap.set(l.id, i + 1));
 
   return (
     <div className="space-y-5">
@@ -1612,7 +2053,9 @@ export function ScopedQuizRunner({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2.5">
             <span className="font-mono text-xs font-semibold text-zinc-900 dark:text-zinc-100">
-              Question {currentIndex + 1} / {questions.length}
+              {currentLab
+                ? `Lab ${labNumberMap.get(currentLab.id) ?? 1} (${currentIndex + 1}/${totalSessionCount})`
+                : `Question ${currentIndex + 1} / ${totalSessionCount}`}
             </span>
             <span
               className={cn(
@@ -1639,15 +2082,38 @@ export function ScopedQuizRunner({
                 All {questions.length} available Qs
               </span>
             )}
-            {!isActiveFullExam && (
+            {!isActiveFullExam && currentQuestion && (
               <span className="rounded-md border border-blue-500/25 bg-blue-500/10 px-2 py-0.5 text-[11px] font-medium text-blue-700 dark:text-blue-300">
                 {formatScopeLabel(currentQuestion.scope)}
               </span>
             )}
-            {currentQuestion.isDynamic && (
+            {currentQuestion?.isDynamic && (
               <span className="inline-flex items-center gap-1 rounded-md border border-violet-500/30 bg-violet-500/10 px-2 py-0.5 font-mono text-[10px] font-semibold text-violet-700 dark:text-violet-300">
                 <Sparkles className="h-2.5 w-2.5" />
                 Dynamic
+              </span>
+            )}
+
+            {/* Subtle Background GNS3 Pre-Warm Status Pill */}
+            {activeUseGns3 && firstLab && firstLabPrewarm && (
+              <span
+                className={cn(
+                  'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[10px] font-semibold',
+                  firstLabPrewarm.phase === 'ready'
+                    ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                    : firstLabPrewarm.phase === 'error'
+                      ? 'border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300'
+                      : 'border-violet-500/35 bg-violet-500/10 text-violet-700 dark:text-violet-300'
+                )}
+              >
+                {firstLabPrewarm.phase !== 'ready' && firstLabPrewarm.phase !== 'error' && (
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                )}
+                {firstLabPrewarm.phase === 'ready'
+                  ? `GNS3 Lab: Ready`
+                  : firstLabPrewarm.phase === 'error'
+                    ? `GNS3 Offline — Simulator Ready`
+                    : `GNS3 Lab: Booting ${firstLabPrewarm.readyNodes}/${firstLabPrewarm.totalNodes}`}
               </span>
             )}
           </div>
@@ -1697,7 +2163,7 @@ export function ScopedQuizRunner({
                 onClick={() => handleFinishQuiz()}
                 className="rounded-lg bg-emerald-600 px-3 py-1 text-xs font-semibold text-white transition-colors hover:bg-emerald-700"
               >
-                Submit ({answeredCount}/{questions.length})
+                Submit ({answeredCount}/{totalSessionCount})
               </button>
             )}
 
@@ -1730,19 +2196,49 @@ export function ScopedQuizRunner({
           />
         </div>
 
-        {/* Question Jump Strip */}
+        {/* Unified Question + Lab Jump Strip */}
         <div
           className={cn(
             'mt-3 flex flex-wrap gap-1.5',
             isActiveFullExam && 'max-h-20 overflow-y-auto pr-1'
           )}
         >
-          {questions.map((q, idx) => {
+          {(sessionItems.length > 0
+            ? sessionItems
+            : questions.map((q): SessionItem => ({ kind: 'mcq', id: q.id, question: q }))
+          ).map((item, idx) => {
+            const isCurrent = idx === currentIndex;
+            if (item.kind === 'lab') {
+              const g = labGradesById[item.lab.id];
+              const lNum = labNumberMap.get(item.lab.id) ?? 1;
+              return (
+                <button
+                  key={`lab-${item.id}`}
+                  type="button"
+                  onClick={() => setCurrentIndex(idx)}
+                  title={`Troubleshooting Lab ${lNum}: ${item.lab.title}`}
+                  className={cn(
+                    'inline-flex h-7 items-center gap-1 rounded-md border px-2 font-mono text-[11px] font-bold transition-colors',
+                    isCurrent
+                      ? 'border-emerald-600 bg-emerald-600 text-white'
+                      : g
+                        ? g.passed
+                          ? 'border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300'
+                          : 'border-rose-300 bg-rose-50 text-rose-700 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-300'
+                        : 'border-emerald-300/70 bg-emerald-50/70 text-emerald-800 hover:bg-emerald-100 dark:border-emerald-800/80 dark:bg-emerald-950/30 dark:text-emerald-300'
+                  )}
+                >
+                  <Terminal className="h-3 w-3" />
+                  L{lNum}
+                </button>
+              );
+            }
+
+            const q = item.question;
             const hasAns = (answersById[q.id] ?? []).length > 0;
             const checked = Boolean(checkedById[q.id]);
             const correct =
               checked && gradeQuestion(q, answersById[q.id] ?? []);
-            const isCurrent = idx === currentIndex;
 
             return (
               <button
@@ -1769,7 +2265,107 @@ export function ScopedQuizRunner({
         </div>
       </div>
 
-      {/* Question Card */}
+      {/* Active Troubleshooting Lab Workspace */}
+      {currentLab ? (() => {
+        const topo = getGoldenTopologyById(currentLab.baseTopologyId);
+        const sess = getOrInitLabSession(currentLab);
+        if (!topo || !sess) {
+          return (
+            <div className="rounded-xl border border-rose-200 bg-rose-50 p-6 text-sm text-rose-800">
+              Unable to load topology {currentLab.baseTopologyId} for lab {currentLab.id}.
+            </div>
+          );
+        }
+        const labForcedSim = forcedSimulatorLabIds.includes(currentLab.id);
+        const labUseGns3 = activeUseGns3 && !labForcedSim;
+        const lNum = labNumberMap.get(currentLab.id) ?? 1;
+        return (
+          <div className="space-y-4">
+            <TroubleshootingLabWorkspace
+              lab={currentLab}
+              topology={topo}
+              session={sess}
+              mode={mode}
+              isFullExamSimulation={isActiveFullExam}
+              useLiveGns3={labUseGns3}
+              gns3Installed={prewarm.isBridgeInstalled}
+              gns3State={prewarm.prewarmByLabId[currentLab.id]}
+              labIndexLabel={`Simlet L${lNum}`}
+              onSwitchToSimulator={() =>
+                setForcedSimulatorLabIds((prev) =>
+                  prev.includes(currentLab.id) ? prev : [...prev, currentLab.id]
+                )
+              }
+              onOpenInGns3={() =>
+                void prewarm.openInGns3(
+                  topo,
+                  currentLab,
+                  GENERATED_BROKEN_CONFIGS[currentLab.id] ?? {}
+                )
+              }
+              onGradeLiveGns3={async () => {
+                const g = await prewarm.gradeInGns3(
+                  topo,
+                  currentLab,
+                  GENERATED_BROKEN_CONFIGS[currentLab.id] ?? {}
+                );
+                setLabGradesById((prev) => ({ ...prev, [currentLab.id]: g }));
+              }}
+              inlineGrade={mode === 'study' ? labGradesById[currentLab.id] ?? null : null}
+              onCheckLab={() => {
+                const g = gradeLabSession(sess);
+                setLabGradesById((prev) => ({ ...prev, [currentLab.id]: g }));
+              }}
+              onRetryLab={() => {
+                resetLab(sess);
+                setLabGradesById((prev) => {
+                  const next = { ...prev };
+                  delete next[currentLab.id];
+                  return next;
+                });
+                setLabSessionTick((t) => t + 1);
+              }}
+              onSessionMutated={() => setLabSessionTick((t) => t + 1)}
+            />
+
+            {/* Footer Navigation for Lab Item */}
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-200 bg-white px-5 py-3.5 shadow-sm dark:border-zinc-800 dark:bg-zinc-900/70">
+              <button
+                type="button"
+                disabled={currentIndex === 0}
+                onClick={() => setCurrentIndex((prev) => Math.max(0, prev - 1))}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3.5 py-2 text-xs font-semibold text-zinc-700 hover:bg-zinc-50 disabled:cursor-not-allowed disabled:opacity-40 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200"
+              >
+                <ChevronLeft className="h-4 w-4" />
+                Previous
+              </button>
+
+              {currentIndex < totalSessionCount - 1 ? (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setCurrentIndex((prev) => Math.min(totalSessionCount - 1, prev + 1))
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-900 px-4 py-2 text-xs font-semibold text-white hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200"
+                >
+                  Next Item
+                  <ChevronRight className="h-4 w-4" />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => handleFinishQuiz()}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700"
+                >
+                  <CheckCircle2 className="h-4 w-4" />
+                  {mode === 'exam' ? 'Submit Exam & Grade Labs' : 'Complete Session & Save'}
+                </button>
+              )}
+            </div>
+          </div>
+        );
+      })() : currentQuestion ? (
+      /* Question Card */
       <div className="rounded-xl border border-zinc-200 bg-white p-5 shadow-sm dark:border-zinc-800 dark:bg-zinc-900/70 sm:p-6">
         <div className="flex flex-wrap items-center gap-2">
           <span
@@ -1943,17 +2539,17 @@ export function ScopedQuizRunner({
               </button>
             )}
 
-            {currentIndex < questions.length - 1 ? (
+            {currentIndex < totalSessionCount - 1 ? (
               <button
                 type="button"
                 onClick={() =>
                   setCurrentIndex((prev) =>
-                    Math.min(questions.length - 1, prev + 1)
+                    Math.min(totalSessionCount - 1, prev + 1)
                   )
                 }
                 className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-900 px-4 py-2 text-xs font-semibold text-white hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200"
               >
-                Next Question
+                Next Item
                 <ChevronRight className="h-4 w-4" />
               </button>
             ) : (
@@ -1964,13 +2560,14 @@ export function ScopedQuizRunner({
               >
                 <CheckCircle2 className="h-4 w-4" />
                 {mode === 'exam'
-                  ? `Submit Exam (${answeredCount}/${questions.length} answered)`
-                  : 'Complete Quiz & Save Score'}
+                  ? `Submit Exam (${answeredCount}/${totalSessionCount} done)`
+                  : 'Complete Session & Save Score'}
               </button>
             )}
           </div>
         </div>
       </div>
+      ) : null}
     </div>
   );
 }
