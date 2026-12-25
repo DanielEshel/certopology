@@ -186,10 +186,20 @@ export function TroubleshootingLabWorkspace({
         </div>
       </div>
 
-      {/* Pearson VUE-Style Split-Screen Workspace */}
-      <div className="grid gap-4 lg:grid-cols-[minmax(360px,44%)_minmax(0,1fr)]">
-        {/* LEFT PANE: Trouble Ticket, Topology Map, Hints */}
-        <div className="min-w-0 space-y-4 overflow-y-auto overscroll-contain [scrollbar-gutter:stable] lg:max-h-[70dvh] lg:pr-1">
+      {/* Full-Width Interactive Zoomable Topology (between Check/Submit bar and Instructions + Console) */}
+      <TroubleshootingTopologyMap
+        topology={topology}
+        activeDeviceId={activeDeviceId}
+        modifiedDeviceIds={modifiedDeviceIds}
+        primaryDeviceIds={lab.ticket.primaryDeviceIds}
+        onSelectDevice={setActiveDeviceId}
+        resetKey={lab.id}
+      />
+
+      {/* Pearson VUE-Style Split-Screen Workspace: Lab Instructions (Left) + IOS Console (Right) */}
+      <div className="grid gap-4 lg:grid-cols-[minmax(340px,42%)_minmax(0,1fr)]">
+        {/* LEFT PANE: Trouble Ticket & Hints */}
+        <div className="min-w-0 space-y-4 overflow-y-auto overscroll-contain [scrollbar-gutter:stable] lg:max-h-[68dvh] lg:pr-1">
           {/* Trouble Ticket Card */}
           <div className="rounded-xl border border-zinc-200 bg-white p-4 shadow-sm dark:border-zinc-800 dark:bg-zinc-900/70">
             <h3 className="text-base font-bold tracking-tight text-zinc-900 dark:text-zinc-100">
@@ -248,15 +258,6 @@ export function TroubleshootingLabWorkspace({
               </ul>
             </div>
           </div>
-
-          {/* Clickable Topology Diagram */}
-          <TroubleshootingTopologyMap
-            topology={topology}
-            activeDeviceId={activeDeviceId}
-            modifiedDeviceIds={modifiedDeviceIds}
-            primaryDeviceIds={lab.ticket.primaryDeviceIds}
-            onSelectDevice={setActiveDeviceId}
-          />
 
           {/* Progressive Hints (Unlocked in Practice/Study, Locked in Timed Exam Simulation) */}
           <div className="rounded-xl border border-zinc-200 bg-white p-3.5 shadow-sm dark:border-zinc-800 dark:bg-zinc-900/70">
