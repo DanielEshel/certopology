@@ -69,4 +69,10 @@ export interface QuizAttemptSummary {
   passedMastery?: boolean;
   missedConcepts?: string[];
   questionResults?: QuestionAttemptDetail[];
+  isFullExamSimulation?: boolean;
+  allottedDurationSeconds?: number;
+  nonEnglishAccommodation?: boolean;
+  autoSubmitted?: boolean;
+  passedExam?: boolean;
+  passingScorePercent?: number;
 }

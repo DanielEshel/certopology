@@ -1,4 +1,10 @@
-import type { QuestionCoreScope, QuestionScope, QuizQuestion, Topic } from '@/types';
+import type {
+  ExamDomainMeta,
+  QuestionCoreScope,
+  QuestionScope,
+  QuizQuestion,
+  Topic,
+} from '@/types';
 import { ENARSI_TOPICS } from '@/data/enarsi';
 import { ENARSI_QUESTIONS } from '@/data/enarsi/questions';
 import { CCNA_TOPICS } from '@/data/ccna';
@@ -453,3 +459,247 @@ export function gradeQuestion(question: QuizQuestion, selectedOptionIds: string[
 
   return true;
 }
+
+export interface BuildFullExamSimulationOptions {
+  certId: string;
+  targetCount: number;
+  domains?: ExamDomainMeta[];
+  excludeIds?: string[];
+}
+
+export interface DomainAllocationSummary {
+  domainId: string;
+  number: string;
+  title: string;
+  weightPercent: number;
+  availableCount: number;
+  selectedCount: number;
+}
+
+export interface FullExamSimulationResult {
+  questions: QuizQuestion[];
+  targetCount: number;
+  availableCount: number;
+  usedFallback: boolean;
+  domainAllocations: DomainAllocationSummary[];
+}
+
+function getUniqueQuestionsByCert(certId: string): QuizQuestion[] {
+  const seen = new Set<string>();
+  const unique: QuizQuestion[] = [];
+  for (const question of getQuestionsByCert(certId)) {
+    if (!seen.has(question.id)) {
+      seen.add(question.id);
+      unique.push(question);
+    }
+  }
+  return unique;
+}
+
+/**
+ * Returns the exact count of unique static questions available for a certification.
+ */
+export function getAvailableExamQuestionCount(certId: string): number {
+  return getUniqueQuestionsByCert(certId).length;
+}
+
+/**
+ * Builds a Full Exam Simulation pool across all domains of a certification:
+ * - Deduplicates all available questions by ID.
+ * - Samples proportionally by domain `weightPercent` using the largest remainder method.
+ * - Caps per-domain quotas at available supply and redistributes any shortfall.
+ * - Falls back to all available unique questions if bank size < targetCount.
+ * - Prioritizes unseen questions (not in excludeIds) within each domain and shuffles options.
+ */
+export function buildFullExamSimulationQuiz(
+  options: BuildFullExamSimulationOptions
+): FullExamSimulationResult {
+  const targetCount = Math.max(0, Math.floor(options.targetCount));
+  const uniquePool = getUniqueQuestionsByCert(options.certId);
+  const availableCount = uniquePool.length;
+  const usedFallback = availableCount < targetCount;
+
+  const domains = options.domains ?? [];
+  const topicToDomain = new Map<string, string>();
+  for (const domain of domains) {
+    for (const topicId of domain.topicIds) {
+      topicToDomain.set(topicId, domain.id);
+    }
+  }
+
+  const bucketByDomain = new Map<string, QuizQuestion[]>();
+  const overflowBucket: QuizQuestion[] = [];
+  for (const domain of domains) {
+    bucketByDomain.set(domain.id, []);
+  }
+
+  for (const question of uniquePool) {
+    const domainId = topicToDomain.get(question.topicId);
+    if (domainId && bucketByDomain.has(domainId)) {
+      bucketByDomain.get(domainId)!.push(question);
+    } else {
+      overflowBucket.push(question);
+    }
+  }
+
+  if (targetCount === 0 || availableCount === 0) {
+    return {
+      questions: [],
+      targetCount,
+      availableCount,
+      usedFallback,
+      domainAllocations: domains.map((domain) => ({
+        domainId: domain.id,
+        number: domain.number,
+        title: domain.title,
+        weightPercent: domain.weightPercent,
+        availableCount: bucketByDomain.get(domain.id)?.length ?? 0,
+        selectedCount: 0,
+      })),
+    };
+  }
+
+  const actualTarget = Math.min(targetCount, availableCount);
+  const hasWeightedDomains =
+    domains.length > 0 && domains.some((domain) => domain.weightPercent > 0);
+
+  if (!hasWeightedDomains || actualTarget === availableCount) {
+    const sampled = prioritizeUnseen(uniquePool, options.excludeIds, true).slice(
+      0,
+      actualTarget
+    );
+    const sampledIds = new Set(sampled.map((q) => q.id));
+
+    return {
+      questions: shuffleArray(sampled).map(shuffleOptions),
+      targetCount,
+      availableCount,
+      usedFallback,
+      domainAllocations: domains.map((domain) => {
+        const bucket = bucketByDomain.get(domain.id) ?? [];
+        return {
+          domainId: domain.id,
+          number: domain.number,
+          title: domain.title,
+          weightPercent: domain.weightPercent,
+          availableCount: bucket.length,
+          selectedCount: bucket.filter((q) => sampledIds.has(q.id)).length,
+        };
+      }),
+    };
+  }
+
+  // Largest remainder (Hamilton) allocation across domains that have questions.
+  const activeDomains = domains.filter(
+    (domain) => (bucketByDomain.get(domain.id)?.length ?? 0) > 0 && domain.weightPercent > 0
+  );
+  const totalWeight = activeDomains.reduce(
+    (sum, domain) => sum + domain.weightPercent,
+    0
+  );
+
+  const quotaByDomain = new Map<string, number>();
+  for (const domain of domains) {
+    quotaByDomain.set(domain.id, 0);
+  }
+
+  if (totalWeight > 0) {
+    const remainders: { domainId: string; remainder: number }[] = [];
+    let allocated = 0;
+
+    for (const domain of activeDomains) {
+      const exact = (actualTarget * domain.weightPercent) / totalWeight;
+      const availableInDomain = bucketByDomain.get(domain.id)?.length ?? 0;
+      const floored = Math.min(availableInDomain, Math.floor(exact));
+      quotaByDomain.set(domain.id, floored);
+      allocated += floored;
+      remainders.push({
+        domainId: domain.id,
+        remainder: exact - Math.floor(exact),
+      });
+    }
+
+    // Sort by largest fractional remainder first; break ties by higher weight.
+    remainders.sort((a, b) => {
+      if (b.remainder !== a.remainder) {
+        return b.remainder - a.remainder;
+      }
+      const wA = activeDomains.find((d) => d.id === a.domainId)?.weightPercent ?? 0;
+      const wB = activeDomains.find((d) => d.id === b.domainId)?.weightPercent ?? 0;
+      return wB - wA;
+    });
+
+    // Distribute remaining slots while respecting each domain's available supply.
+    let remaining = actualTarget - allocated;
+    let progress = true;
+    while (remaining > 0 && progress) {
+      progress = false;
+      for (const entry of remainders) {
+        if (remaining <= 0) break;
+        const currentQuota = quotaByDomain.get(entry.domainId) ?? 0;
+        const cap = bucketByDomain.get(entry.domainId)?.length ?? 0;
+        if (currentQuota < cap) {
+          quotaByDomain.set(entry.domainId, currentQuota + 1);
+          remaining -= 1;
+          progress = true;
+        }
+      }
+    }
+  }
+
+  const selected: QuizQuestion[] = [];
+  const seenIds = new Set<string>();
+  const selectedByDomain = new Map<string, number>();
+
+  for (const domain of domains) {
+    const bucket = bucketByDomain.get(domain.id) ?? [];
+    const quota = quotaByDomain.get(domain.id) ?? 0;
+    const picked = prioritizeUnseen(bucket, options.excludeIds, true).slice(0, quota);
+    selectedByDomain.set(domain.id, picked.length);
+    for (const q of picked) {
+      if (!seenIds.has(q.id)) {
+        seenIds.add(q.id);
+        selected.push(q);
+      }
+    }
+  }
+
+  // Fill any remaining slots (e.g., from overflow topics or rounding shortfall).
+  if (selected.length < actualTarget) {
+    const leftover = prioritizeUnseen(
+      [...overflowBucket, ...uniquePool].filter((q) => !seenIds.has(q.id)),
+      options.excludeIds,
+      true
+    );
+    for (const q of leftover) {
+      if (selected.length >= actualTarget) break;
+      if (!seenIds.has(q.id)) {
+        seenIds.add(q.id);
+        selected.push(q);
+        const mappedDomainId = topicToDomain.get(q.topicId);
+        if (mappedDomainId && selectedByDomain.has(mappedDomainId)) {
+          selectedByDomain.set(
+            mappedDomainId,
+            (selectedByDomain.get(mappedDomainId) ?? 0) + 1
+          );
+        }
+      }
+    }
+  }
+
+  return {
+    questions: shuffleArray(selected).map(shuffleOptions),
+    targetCount,
+    availableCount,
+    usedFallback,
+    domainAllocations: domains.map((domain) => ({
+      domainId: domain.id,
+      number: domain.number,
+      title: domain.title,
+      weightPercent: domain.weightPercent,
+      availableCount: bucketByDomain.get(domain.id)?.length ?? 0,
+      selectedCount: selectedByDomain.get(domain.id) ?? 0,
+    })),
+  };
+}
+
